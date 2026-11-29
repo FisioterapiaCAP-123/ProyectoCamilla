@@ -23,7 +23,7 @@ La altura no tiene finales de carrera: se mueve solo mientras se mantiene el bot
 Nunca conectar o desconectar el motor con la fuente encendida: se quema el driver.
 
 Pasos de la altura: el ESP32 cuenta los pasos que da el NEMA (+ hacia arriba, 0 = centro)
-y los guarda en altura.json cada vez que para, junto con los topes y el modo. Desde la
+y los guarda en calibracion_altura.json cada vez que para, junto con los topes y el modo. Desde la
 pagina (perfil Desarrollador): con la altura en el centro, "centro" pone la cuenta en 0;
 despues se guarda el tope de arriba y el de abajo donde esta ahora. Con el centro puesto,
 la altura frena a ALTURA_LENTO_VELOCIDAD al acercarse a un tope y no pasa de el. Si se corta la luz
@@ -49,7 +49,7 @@ placa), cabeza SCL 5 y SDA 18 (J8). Los dos con AD0 a GND (direccion 0x68). Cada
 tiene su frecuencia, y si un cable falla el otro sensor sigue leyendo. Se calibra desde la pagina con la seccion quieta: primero "plano"
 (a 0 grados) y despues "subido" (unos 30 grados). Con esas dos lecturas el ESP32 sabe
 alrededor de que eje gira la seccion, asi que no importa como quedo montado el modulo.
-La calibracion queda en calibracion.json, en la memoria del ESP32.
+La calibracion queda en calibracion_sensores.json, en la memoria del ESP32.
 
 Ordenes que recibe, una por linea, terminadas en *XX (comprobacion en hexadecimal):
     M piernas 1        mover la seccion: 1 extiende, -1 retrae. Se debe repetir cada 200 ms
@@ -84,6 +84,7 @@ Seguridad:
 """
 import json
 import math
+import os
 import select
 import struct
 import sys
@@ -120,7 +121,8 @@ ALTURA_LENTO_PASOS = 100    # altura: a menos de estos pasos de un tope frena a 
                             #         (de 500 a 50 frena en unos 83 pasos: con menos de 90 llega rapido al tope)
 ALTURA_LENTO_VELOCIDAD = 50  # altura: pasos por segundo cerca de un tope (o del centro si vuelve sola),
                             #         y siempre si hay topes pero no centro. 27-11: de 250 a 120 y luego a 50
-ARCHIVO_ALTURA = "altura.json"   # pasos, topes y modo de la altura: cargar main.py no lo borra
+ARCHIVO_ALTURA = "calibracion_altura.json"   # centro, topes, pasos y modo de la altura: cargar main.py no lo borra
+ARCHIVO_ALTURA_VIEJO = "altura.json"         # su nombre hasta el 29-11: si solo esta ese, se pasa al nuevo
 PIERNAS_MPU = 0x68          # piernas: direccion de su MPU6050 (AD0 a GND); None si no esta conectado
 PIERNAS_SCL = 21            # piernas: su propio I2C (placa J7)
 PIERNAS_SDA = 19
@@ -132,7 +134,8 @@ CABEZA_I2C_HZ = 20000       # cabeza: cable de unos 2 m, mas lento aguanta mejor
 MPU_CADA_MS = 100           # MPU6050: cada cuanto se lee cada modulo
 MPU_SUAVIZADO = 0.3         # MPU6050: cuanto pesa cada lectura nueva (0 a 1; menos = mas suave y mas lento)
 CALIBRACION_MINIMA = 15     # MPU6050: grados que "subido" tiene que quedar lejos de "plano"
-ARCHIVO_CALIBRACION = "calibracion.json"   # en la memoria del ESP32: cargar main.py no lo borra
+ARCHIVO_CALIBRACION = "calibracion_sensores.json"   # "plano" y "subido" de los MPU6050: cargar main.py no lo borra
+ARCHIVO_CALIBRACION_VIEJO = "calibracion.json"      # su nombre hasta el 29-11: si solo esta ese, se pasa al nuevo
 ACTIVO_BAJO = True          # reles: True si el modulo se activa con 0
 PAUSA_CAMBIO_MS = 300       # pausa entre apagar un motor y volver a arrancarlo
 LIMITE_SIN_ORDEN_MS = 500   # sin ordenes durante este tiempo, la seccion se detiene
@@ -187,6 +190,36 @@ def salida_pwm(numero, frecuencia=FRECUENCIA_PWM):
     return pwm
 
 
+def escribir_guardado(nombre, datos):
+    """Guarda un JSON en la memoria del ESP32 (calibraciones): cargar main.py no lo borra."""
+    try:
+        with open(nombre, "w") as archivo:
+            json.dump(datos, archivo)
+    except OSError as error:
+        print("# no se pudo guardar %s: %s" % (nombre, error))
+
+
+def leer_guardado(nombre, viejo):
+    """Lee un JSON de la memoria del ESP32, o None si no esta o esta danado. Si solo esta con su
+    nombre de antes del 29-11 (viejo), lo guarda con el nombre nuevo y borra el viejo: asi no
+    hay que calibrar otra vez al cambiar el nombre."""
+    for ruta in (nombre, viejo):
+        try:
+            with open(ruta) as archivo:
+                datos = json.load(archivo)
+        except (OSError, ValueError):
+            continue
+        if ruta == viejo:
+            escribir_guardado(nombre, datos)
+            try:
+                os.remove(viejo)
+            except OSError:
+                pass
+            print("# %s ahora se llama %s" % (viejo, nombre))
+        return datos
+    return None
+
+
 class Stepper:
     """Motor paso a paso con DRV8825. El PWM en STEP da los pulsos solo (uno por paso):
     su frecuencia es la velocidad. "a" sube y "b" baja. Arranca despacio, acelera y frena.
@@ -212,9 +245,10 @@ class Stepper:
         self.cambio = time.ticks_ms()   # ultimo cambio de velocidad, para la rampa
 
     def cargar(self):
+        datos = leer_guardado(ARCHIVO_ALTURA, ARCHIVO_ALTURA_VIEJO)
+        if datos is None:
+            return  # sin archivo (la primera vez) o danado: sin centro ni topes
         try:
-            with open(ARCHIVO_ALTURA) as archivo:
-                datos = json.load(archivo)
             self.pasos = float(datos.get("pasos", 0))
             self.manual = bool(datos.get("manual", False))
             # si se apago o reinicio en marcha, la ultima cuenta guardada ya no vale
@@ -222,17 +256,13 @@ class Stepper:
             for lado in ("abajo", "arriba"):
                 valor = datos.get("topes", {}).get(lado)
                 self.topes[lado] = None if valor is None else int(valor)
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass    # sin archivo (la primera vez) o danado: sin centro ni topes
+        except (ValueError, TypeError, AttributeError):
+            pass    # danado: sin centro ni topes
 
     def guardar(self, moviendo=False):
         datos = {"pasos": int(round(self.pasos)), "centro": self.centro, "topes": self.topes,
                  "manual": self.manual, "moviendo": moviendo}
-        try:
-            with open(ARCHIVO_ALTURA, "w") as archivo:
-                json.dump(datos, archivo)
-        except OSError as error:
-            print("# no se pudo guardar la altura:", error)
+        escribir_guardado(ARCHIVO_ALTURA, datos)
 
     def contar(self):
         ahora = time.ticks_us()
@@ -445,11 +475,7 @@ class Inclinometro:
 
 
 def leer_calibracion():
-    try:
-        with open(ARCHIVO_CALIBRACION) as archivo:
-            return json.load(archivo)
-    except (OSError, ValueError):
-        return {}
+    return leer_guardado(ARCHIVO_CALIBRACION, ARCHIVO_CALIBRACION_VIEJO) or {}
 
 
 class Seccion:
@@ -559,11 +585,7 @@ def guardar_calibracion():
     datos = leer_calibracion()      # conserva la de un MPU que hoy no este conectado
     for nombre, sensor in SENSORES.items():
         datos[nombre] = {"plano": sensor.plano, "subido": sensor.subido}
-    try:
-        with open(ARCHIVO_CALIBRACION, "w") as archivo:
-            json.dump(datos, archivo)
-    except OSError as error:
-        print("# no se pudo guardar la calibracion:", error)
+    escribir_guardado(ARCHIVO_CALIBRACION, datos)
 
 
 def calibrar(nombre, posicion):

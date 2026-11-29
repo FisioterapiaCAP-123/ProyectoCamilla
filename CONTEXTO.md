@@ -95,13 +95,13 @@ compi.txt     (sin seguimiento en git) código del compañero. TIENE LA CLAVE DE
 | `MANTENER_FUERZA` | `True` | Quieto, el stepper sigue sujetando (EN siempre en 0) y se calienta |
 | `ALTURA_LENTO_PASOS` | 100 (desde el 27-11; antes 400 y luego 150) | A menos de estos pasos de un tope (o del centro, si vuelve sola) la altura frena a `ALTURA_LENTO_VELOCIDAD`. Frenar de 500 a 50 toma unos 83 pasos: con una zona de menos de 90 llega rápido al tope (con 50, a unos 320 pasos/s) |
 | `ALTURA_LENTO_VELOCIDAD` | 50 (desde el 27-11; antes era `PASOS_INICIO`, 250, y luego 120) | Pasos/s cerca de un tope o del centro (vuelta sola), y siempre con topes pero sin centro. Si arranca ya dentro de la zona lenta, arranca a esta velocidad |
-| `ARCHIVO_ALTURA` | `altura.json` | Pasos, centro, topes y modo de la altura, en la memoria del ESP32; cargar `main.py` no lo borra |
+| `ARCHIVO_ALTURA` | `calibracion_altura.json` | Centro, topes, pasos y modo de la altura, en la memoria del ESP32; cargar `main.py` no lo borra. Hasta el 29-11 se llamaba `altura.json` (`ARCHIVO_ALTURA_VIEJO`): si al arrancar solo está el viejo, `leer_guardado()` lo pasa al nombre nuevo y lo borra, sin recalibrar |
 | `PIERNAS_MPU`, `CABEZA_MPU` | `0x68`, `None` | Dirección del MPU6050 de cada sección (`None` = sin sensor). Los dos con AD0 a GND, porque cada uno va en su bus: cabeza será `0x68` al conectarse (con AD0 a VCC, `0x69`). |
 | `PIERNAS_SCL`, `PIERNAS_SDA`, `PIERNAS_I2C_HZ` | 21, 19, 50000 | I2C 0, solo para el MPU de piernas (J7). Si falla con el cable puesto, 20000. |
 | `CABEZA_SCL`, `CABEZA_SDA`, `CABEZA_I2C_HZ` | 5, 18, 20000 | I2C 1, solo para el MPU de cabeza (J8). Más lento por el cable de unos 2 m. |
 | `MPU_CADA_MS`, `MPU_SUAVIZADO` | 100, 0.3 | Se lee cada MPU cada 100 ms y se suaviza (además del filtro de 5 Hz del chip) |
 | `CALIBRACION_MINIMA` | 15 | Grados que "subido" tiene que quedar lejos de "plano" |
-| `ARCHIVO_CALIBRACION` | `calibracion.json` | En la memoria del ESP32; cargar `main.py` no lo borra |
+| `ARCHIVO_CALIBRACION` | `calibracion_sensores.json` | "Plano" y "subido" de los MPU6050, en la memoria del ESP32; cargar `main.py` no lo borra. Hasta el 29-11 se llamaba `calibracion.json` (`ARCHIVO_CALIBRACION_VIEJO`), igual que arriba |
 | `ACTIVO_BAJO` | `True` | Solo para los relés |
 | `PAUSA_CAMBIO_MS` | 300 | Pausa entre apagar una sección y volver a arrancarla o invertirla |
 | `LIMITE_SIN_ORDEN_MS` | 500 | Sin `M` en ese tiempo, la sección para sola |
@@ -154,7 +154,7 @@ ESP32 -> Raspberry   E altura=detenido cabeza=extendiendo piernas=contrayendo fi
 - **Centro y topes:** `T altura centro` pone la cuenta en 0 y la da por buena. `T altura arriba` y `abajo` guardan el tope donde está (arriba solo con pasos ≥ 1, abajo con ≤ −1, y con centro). `T altura borrar` quita los dos. Solo con la altura quieta y en automático.
 - **Con centro y un tope:** frena a `ALTURA_LENTO_VELOCIDAD` (50 pasos/s) a menos de `ALTURA_LENTO_PASOS` y se detiene en el tope (`Seccion.en_final` le pregunta al stepper, igual que a un final de carrera). Sin centro pero con topes, va siempre a `ALTURA_LENTO_VELOCIDAD`.
 - **Medido en la camilla (27-11, 500 pasos/s):** un toque de 50 ms da unos 5 pasos; 100 ms, unos 18; 200 ms, unos 55; 300 ms, unos 105; 500 ms, unos 200 (1 vuelta). Subir y bajar dan lo mismo (±4) directo por USB; por el servidor varían unos ±15 pasos. Cada arranque tarda 60–90 ms (guarda `altura.json` antes). Tras todos los toques, `M altura 0` la dejó en −1.
-- **Memoria:** guarda `altura.json` al parar, y al arrancar marca que se mueve. Si se reinicia o se corta la luz en marcha, al volver queda sin centro.
+- **Memoria:** guarda `calibracion_altura.json` al parar, y al arrancar marca que se mueve. Si se reinicia o se corta la luz en marcha, al volver queda sin centro.
 - **Manual (`A altura manual`):** para la altura, suelta el NEMA (EN = 1) y no obedece `M altura`. Como el pedal la mueve por fuera, la cuenta deja de valer: al volver a automático (EN = 0) queda sin centro. El modo se guarda y sigue tras reiniciar.
 - La rampa ahora también frena; cambia la frecuencia de a 25 pasos/s. Hasta el 27-11, al entrar en la zona lenta caía de golpe a la velocidad lenta (a velocidad pareja la rampa acumulaba tiempo); corregido en `Stepper.actualizar`.
 - **Vuelta sola al centro (`M altura 0`, 26-11):** con centro y en automático, el ESP32 elige el sentido hacia el 0 con la primera orden, frena a menos de `ALTURA_LENTO_PASOS` del 0 y para ahí, como en un tope (`Stepper.objetivo`). Mientras siga la orden se queda quieta. `M altura 1` o `-1` la cortan y manda el botón; `S`, `X` o 500 ms sin orden la olvidan. Sin centro o en manual no se mueve. Sin la Raspberry (`SIN_RASPBERRY_MS`), el ESP32 la llama solo.
@@ -418,7 +418,7 @@ Detener un rato: `sudo systemctl stop camilla-pagina camilla-red` (al reiniciar 
 - Elegido: **MPU6050 (GY-521)** debajo de la sección de piernas (cualquier parte que gire con ella), con su propio I2C (con la placa v2: SCL 21 y SDA 19). Mide contra la gravedad y no se gasta.
   - **Prueba del 26-11:** primer GY-521 en la mesa, desde la PC por COM4, con SCL 22 y SDA 21 (antes de la placa v2). Dio `[104]` y WHO_AM_I `0x68` (original), con 40 lecturas sin error que siguen la inclinación. La gravedad mide entre 15 200 y 16 100 (1 g = 16 384).
   - **Montaje:** parado, atornillado a un soporte impreso que cuelga de la sección de piernas (tubo negro que sube con los actuadores). Con X vertical, la bisagra queda paralela a Y o a Z según cómo se gire el soporte.
-  - **Calibración:** dos posiciones desde la página (plano y subido unos 30°), solo el perfil Desarrollador. El ESP32 calcula el eje de la bisagra y guarda la calibración en `calibracion.json`. Código en la rama `mpu-angulos` (sección 3), sin probar en la camilla.
+  - **Calibración:** dos posiciones desde la página (plano y subido unos 30°), solo el perfil Desarrollador. El ESP32 calcula el eje de la bisagra y guarda la calibración en `calibracion_sensores.json` (hasta el 29-11, `calibracion.json`). Código en la rama `mpu-angulos` (sección 3), sin probar en la camilla.
 - Si tiene que ir en la bisagra: **potenciómetro RV09** (9 mm) con su eje en un tapón impreso dentro del tubo y el cuerpo fijo al asiento. Dura unos 10 000 a 15 000 ciclos; uno de plástico conductivo (Bourns 3382 o similar) dura mucho más. Va a 34, 36 o 39.
 
 **Definitivo (aprobado):** un MD-BTS7960 (43 A, 5.5 a 25 V) por sección, con los dos actuadores en paralelo.
