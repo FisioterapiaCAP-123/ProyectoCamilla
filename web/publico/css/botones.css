@@ -64,3 +64,11 @@
 .btn-formulario{min-height:54px;font-size:1.25rem;letter-spacing:.06em}
 .btn-formulario-sec{font-size:1.15rem;border-width:2px}
 .btn-barra{min-height:48px;font-size:1.15rem;letter-spacing:.06em}
+
+/* Modo manual (pedal): naranja oscuro, legible sobre blanco */
+.btn-outline-manual{
+  --bs-btn-color:#a14f00;--bs-btn-border-color:#a14f00;
+  --bs-btn-hover-color:#fff;--bs-btn-hover-bg:#a14f00;--bs-btn-hover-border-color:#a14f00;
+  --bs-btn-active-color:#fff;--bs-btn-active-bg:#a14f00;--bs-btn-active-border-color:#a14f00;
+  --bs-btn-focus-shadow-rgb:161,79,0;
+}
