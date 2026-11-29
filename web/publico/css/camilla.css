@@ -9,6 +9,16 @@
 .flecha-elevador path{fill:none;stroke:var(--altura);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
 .flecha-elevador{animation:deslizar .9s ease-in-out infinite}
 @keyframes deslizar{ 0%,100%{opacity:.35} 50%{opacity:1} }
+/* Altura: animacion en ciclo mientras se mantiene Subir o Bajar */
+#piston{transform-box:fill-box;transform-origin:50% 100%}
+.subiendo #conjunto{animation:conjunto-sube 1.4s ease-in-out infinite}
+.subiendo #piston  {animation:piston-sube 1.4s ease-in-out infinite}
+.bajando  #conjunto{animation:conjunto-baja 1.4s ease-in-out infinite}
+.bajando  #piston  {animation:piston-baja 1.4s ease-in-out infinite}
+@keyframes conjunto-sube{ 0%,100%{transform:translateY(0)} 70%{transform:translateY(-22px)} }
+@keyframes piston-sube  { 0%,100%{transform:scaleY(1)}     70%{transform:scaleY(1.247)} }
+@keyframes conjunto-baja{ 0%,100%{transform:translateY(0)} 70%{transform:translateY(22px)} }
+@keyframes piston-baja  { 0%,100%{transform:scaleY(1)}     70%{transform:scaleY(.753)} }
 .pivote{fill:#fff;stroke:var(--tapiz-borde);stroke-width:2.5}
 .pad{fill:var(--tapiz);stroke:var(--tapiz-borde);stroke-width:1.5;transition:fill .18s ease}
 .almohada{fill:#fff;stroke:var(--tapiz-borde);stroke-width:1.5}

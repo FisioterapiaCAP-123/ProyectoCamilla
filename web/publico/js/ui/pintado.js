@@ -48,13 +48,13 @@ function pintarRiel(seccion) {
 function pintarSeccion(seccion) {
   const suf = SUFIJO[seccion];
   const { destino, valor, hardware } = panel;
-  pintarRiel(seccion);
   porId('tarjeta' + suf).classList.toggle('en-movimiento', estaMoviendo(seccion));
   porId('sinActuador' + suf).classList.toggle('d-none', !hardware.conectado || hardware.secciones.includes(seccion));
-  if (seccion === 'altura') {   // sin numero que mostrar: su modo y, para el desarrollador, sus pasos
+  if (seccion === 'altura') {   // sin riel ni numero: su modo y, para el desarrollador, sus pasos
     pintarAltura();
     return;
   }
+  pintarRiel(seccion);
   porId('val' + suf).textContent = conSigno(valor[seccion]);
   porId('obj' + suf).textContent = (destino && destino[seccion] !== null) ? conSigno(destino[seccion]) + '°' : '—';
   pintarSensor(seccion);
@@ -142,8 +142,6 @@ function pintarAltura() {
     aviso.className = 'alert py-2 px-3 mb-0 small ' + AVISO_ALTURA[clave][0];
     if (aviso.textContent !== AVISO_ALTURA[clave][1]) aviso.textContent = AVISO_ALTURA[clave][1];
   }
-  porId('textoAltura').textContent = 'Mantén presionado hasta alcanzar la altura deseada. ' +
-    (conSensor('altura') ? 'La barra muestra la posición real, entre los topes.' : 'El recorrido es aproximado.');
 
   if (!dev && panel.pasosAbiertos) panel.pasosAbiertos = false;
   porId('btnPasosAltura').classList.toggle('d-none', !dev || panel.pasosAbiertos);
@@ -272,10 +270,7 @@ export function pintar() {
 /* Texto para lectores de pantalla */
 export function anunciar() {
   const { valor } = panel;
-  let altura = '';
-  if (valor.altura >= CONFIG.altura.max) altura = ' Altura en el tope superior.';
-  else if (valor.altura <= CONFIG.altura.min) altura = ' Altura en el tope inferior.';
-  el.anuncio.textContent = `Cabeza ${valor.cabeza} grados, piernas ${valor.piernas} grados.${altura}`;
+  el.anuncio.textContent = `Cabeza ${valor.cabeza} grados, piernas ${valor.piernas} grados.`;
 }
 
 /* Rotulos fijos de los rieles: minimo, maximo y referencia */

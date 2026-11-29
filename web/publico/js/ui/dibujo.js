@@ -1,16 +1,10 @@
 /* Dibujo SVG de la camilla: inclinacion, arcos de angulo y elevador. */
-import { CONFIG } from '../config.js';
 import { estaMoviendo, panel } from '../estado.js';
 import { conSigno, porId } from '../utilidades.js';
 
 const PIVOTE = { cabeza: { x: 248, y: 240 }, piernas: { x: 392, y: 240 } };
 const R_ARCO = 68;
 const R_ETIQUETA = 93;
-const AMPLITUD_PX = 32;     // cuanto sube/baja el conjunto en el dibujo, en px
-const SUPERFICIE_Y = 229;   // borde superior del colchon a media altura
-const GROSOR_COLCHON = 22;
-const PISTON_BASE = 340;    // el piston siempre termina aqui, dentro del manguito
-const PISTON_MINIMO = 8;
 
 const el = {
   conjunto:     porId('conjunto'),
@@ -50,22 +44,34 @@ function pintarArco(seccion, grados, aBase, sentido) {
   etiqueta.textContent = conSigno(grados) + '°';
 }
 
+/* Elevador: animacion en ciclo mientras se mantiene Subir o Bajar (camilla.css) */
+const svg = el.conjunto.ownerSVGElement;
+const sinAnimacion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let terminarAnimacion = false;
+
+el.conjunto.addEventListener('animationiteration', () => {
+  if (!terminarAnimacion) return;
+  terminarAnimacion = false;
+  svg.classList.remove('subiendo', 'bajando');
+});
+
 function pintarElevador() {
-  const c = CONFIG.altura;
   const moviendo = estaMoviendo('altura');
-  const { manual, valor } = panel;
-  const proporcion = (valor.altura - c.min) / (c.max - c.min);   // 0 abajo, 1 arriba
-  const dy = -(proporcion - 0.5) * 2 * AMPLITUD_PX;
-
-  el.conjunto.setAttribute('transform', `translate(0 ${dy.toFixed(2)})`);
-
-  const bordeInferior = SUPERFICIE_Y + dy + GROSOR_COLCHON;
-  el.piston.setAttribute('y', bordeInferior.toFixed(2));
-  el.piston.setAttribute('height', Math.max(PISTON_MINIMO, PISTON_BASE - bordeInferior).toFixed(2));
+  const { manual } = panel;
+  const dir = moviendo && manual && manual.seccion === 'altura' ? manual.dir : 0;
 
   el.elevador.classList.toggle('activo', moviendo);
-  el.flechaArriba.hidden = !(moviendo && manual && manual.dir > 0);
-  el.flechaAbajo.hidden  = !(moviendo && manual && manual.dir < 0);
+  el.flechaArriba.hidden = dir <= 0;
+  el.flechaAbajo.hidden  = dir >= 0;
+
+  if (dir !== 0) {
+    terminarAnimacion = false;
+    svg.classList.toggle('subiendo', dir > 0);
+    svg.classList.toggle('bajando', dir < 0);
+  } else if (svg.classList.contains('subiendo') || svg.classList.contains('bajando')) {
+    if (sinAnimacion.matches) svg.classList.remove('subiendo', 'bajando');
+    else terminarAnimacion = true;     // se quita al terminar el ciclo
+  }
 }
 
 export function pintarDibujo() {

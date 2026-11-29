@@ -285,7 +285,7 @@ Sin compilación: el servidor junta las plantillas y el navegador carga módulos
 
 | Sección | Escala | Paso cada 70 ms | Opciones |
 |---|---|---|---|
-| `altura` | 0 a 100, sin número en pantalla | 2 | `continua`, `sinTope`, `numerica: false` |
+| `altura` | sin posición (desde el 29-11) | — | `continua`, `sinTope`, `numerica: false`: `darPaso` no estima nada |
 | `cabeza` | −30° a 70° | 1° | `continua`, `sinTope` |
 | `piernas` | 0° a 45° | 1° | `continua`, `sinTope` |
 
@@ -296,7 +296,8 @@ Sin compilación: el servidor junta las plantillas y el navegador carga módulos
 
 **Cómo se comporta hoy:**
 
-- **Estimación:** la página arranca con cabeza y piernas en 0° y la altura a media barra. Mientras se mantiene un botón suma un paso cada 70 ms: Cabeza llega de 0° a 70° en 4.9 s y Piernas a 45° en unos 3 s, pero el actuador de Cabeza tarda unos 30 s en recorrer sus 150 mm y el de Piernas unos 25 s en sus 250 mm. Las otras pantallas no ven el cambio, y al recargar vuelve a 0°.
+- **Altura sin riel ni posición (29-11):** el NEMA mueve el anillo que aprieta los botones de la camilla, así que su altura real no se conoce. La tarjeta no tiene riel y el dibujo queda siempre a media altura: mientras se mantiene Subir o Bajar, `dibujo.js` pone `.subiendo` o `.bajando` en el svg y la camilla repite una animación de 1.4 s, como un gif (`camilla.css`; el pistón crece o se encoge desde abajo). Al soltar termina la vuelta en curso (`animationiteration`) y queda en su lugar; con "reducir movimiento" se quita enseguida. El servidor sigue mandando `telemetria.altura`, pero la página ya no la usa.
+- **Estimación:** la página arranca con cabeza y piernas en 0°. Mientras se mantiene un botón suma un paso cada 70 ms: Cabeza llega de 0° a 70° en 4.9 s y Piernas a 45° en unos 3 s, pero el actuador de Cabeza tarda unos 30 s en recorrer sus 150 mm y el de Piernas unos 25 s en sus 250 mm. Las otras pantallas no ven el cambio, y al recargar vuelve a 0°.
 - **Un toque** manda `mover` y enseguida `detener`: el motor se mueve una fracción de segundo y el número sube 1°. Los textos "Un toque = 1°" y los `+1°`/`−1°` de los botones ya no corresponden.
 - **"Ir a" y "Plano 0°"** corren en la página (un paso cada 90 ms) y, con secciones `continua`, no mandan ninguna orden: solo cambian el número y el dibujo, mientras la tarjeta se ilumina y el estado dice "Ajustando a ...".
 - **Una sección a la vez:** `iniciarManual` detiene lo que estuviera en marcha antes de arrancar otra, y el servidor y `hardware.py` guardan un solo motor.
@@ -681,7 +682,7 @@ Privadas de la cuenta del usuario. Algunas muestran planes viejos (por ejemplo, 
 - `hardware.py` guarda una sola orden y el servidor un solo `motor`: hoy no se pueden mover dos secciones a la vez.
 - El ángulo real llega en `telemetria` y `aplicarAngulos` lo aplica siempre; `darPaso` no estima una sección con sensor. El estado de cada sensor viene aparte, en `hardware.sensores`, y no se compara con el resto de `hardware` (si no, el registro anotaría cada lectura).
 - **Altura bloqueada** (`bloqueoAltura` en `estado.js`, `bloqueo_altura` en `servidor.py`): en manual nadie la mueve; con topes y sin centro solo el desarrollador (despacio). `puedeMover('altura')` lo revisa y el servidor rechaza `/api/mover`. Cambiar el modo, el centro o los topes es solo del desarrollador.
-- Con centro y los dos topes, `conSensor('altura')` es verdadero: la barra de la altura muestra la posición real que manda el servidor en `telemetria.altura` y la página deja de estimarla.
+- Hasta el 29-11, con centro y los dos topes, la barra de la altura mostraba `telemetria.altura` (0 a 100 entre los topes). Se quitó: esos pasos son del anillo, no de la altura de la camilla.
 - El Simulador también simula la altura: 450 pasos/s (el ESP32 llega a 500), con centro y topes −4000 / 4000 al arrancar, y `M altura 0`.
 - **Volver al centro sola** (26-11; desde el 29-11, siempre): la altura vuelve sola al paso 0 con **cualquier rol**, sin interruptor ni aviso en la página. Motivo: el anillo de la altura aprieta los botones de la camilla, y quieto fuera del centro dejaría uno apretado. `VUELTA_ESPERA` (0.5 s) después de soltar el último botón (cuenta desde que se suelta, no desde la última repetición de "mover"), o enseguida si no hubo botón reciente. El hilo de `vigilar` la revisa cada `VUELTA_REVISAR` (0.1 s): empieza unos 0.5–0.6 s después de soltar. El servidor repite `M altura 0` (`atender_vuelta`) y termina al llegar a ±`VUELTA_CENTRO` pasos o al cruzar el 0. Vuelve también **con el PARO**, **sin nadie en el control** y tras el hombre muerto. Un botón de la altura la corta (manda el botón); el de otra sección no arranca hasta que la altura llega al centro (`mover()` la rechaza y la vuelta empieza sin esperar). Si los pasos no cambian en 2 s lo anota y sigue intentando. Con el ESP32 perdido, sigue el ESP32 solo (`SIN_RASPBERRY_MS`). **Calibrar:** si un desarrollador tiene el control y fue el último en mover la altura (`Camilla.calibrando()`), se queda donde la suelta para poder guardar los topes; con el PARO, al soltar el control o al cambiar de titular vuelve igual. La depuración muestra `vuelta {volviendo, calibrando, en, detalle}`. Antes (26 al 28-11) era un interruptor solo del desarrollador, con cuenta atrás y botón "Detener aquí".
 - El Simulador (`--simulador`) también simula los sensores de cabeza y piernas, calibrados: 3°/s y 4°/s mientras se mueven, con su calibración.

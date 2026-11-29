@@ -1,10 +1,7 @@
 /* Parametros del panel. Los limites de angulo son los del dibujo y del riel; con sensor
    (MPU6050) el numero muestra el angulo real aunque se salga de ellos.
 
-   ALTURA es distinta a las otras dos: no tiene sensor de posicion ni finales
-   de carrera, asi que no se muestran centimetros.
-   Su valor 0-100 es una estimacion interna que SOLO sirve para animar el
-   dibujo y la barra; nunca se muestra como numero. */
+   ALTURA no tiene posicion conocida: sin riel ni numero. */
 export const CONFIG = {
   altura:  { min: 0, max: 100, ref: 0, paso: 2, numerica: false, continua: true,
              sinTope: true, etiqueta: 'Altura' },
@@ -19,7 +16,7 @@ export const CONFIG = {
 export const RITMO = {
   esperaRepeticion: 450,  // ms que hay que mantener pulsado antes de repetir
   repeticion:       160,  // ms entre paso y paso mientras se mantiene
-  repeticionAltura:  70,  // la altura corre mas fluida porque solo anima el dibujo
+  repeticionAltura:  70,
   automatico:        90   // ms entre paso y paso al usar "Ir a" o "Plano"
 };
 

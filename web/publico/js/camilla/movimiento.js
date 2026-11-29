@@ -11,6 +11,7 @@ const topeId = { cabeza: null, piernas: null };
 
 function darPaso(seccion, dir) {
   const c = CONFIG[seccion];
+  if (!c.numerica) return true;          // altura: sin posicion
   if (conSensor(seccion)) return true;   // el angulo lo trae el sensor: no se estima
   const siguiente = Math.max(c.min, Math.min(c.max, panel.valor[seccion] + dir * c.paso));
   if (siguiente === panel.valor[seccion]) {
