@@ -1,8 +1,8 @@
 # Contexto del proyecto
 
-**Actualizado el 26-11-2026.** Rama `desarrollo-final`, creada el 20-11 desde `master` (`1eaf7a2`, del 16-11) para terminar el desarrollo. El 24-11 se revisó otra vez contra el código de esta rama, archivo por archivo (tablet de control, portal, finales de piernas, altura sin finales y sin `prueba_stepper.py`). El 25-11 se agregó la placa propia del ESP32 (sección 8). El 26-11 `main.py` pasó a los pines de la placa, y la placa pasó a la versión 2: cada MPU con su propio I2C y el motor de cabeza en 22 y 23 (sin probar en el hardware). Lo que no se puede comprobar desde el PC (hardware, Raspberry) viene de las notas anteriores, con la fecha en que se probó, o se marca "sin confirmar".
+**Actualizado el 26-11-2026.** Rama `desarrollo-final`, creada el 20-11 desde `master` (`6175a0e`, del 16-11) para terminar el desarrollo. El 24-11 se revisó otra vez contra el código de esta rama, archivo por archivo (tablet de control, portal, finales de piernas, altura sin finales y sin `prueba_stepper.py`). El 25-11 se agregó la placa propia del ESP32 (sección 8). El 26-11 `main.py` pasó a los pines de la placa, y la placa pasó a la versión 2: cada MPU con su propio I2C y el motor de cabeza en 22 y 23 (sin probar en el hardware). Lo que no se puede comprobar desde el PC (hardware, Raspberry) viene de las notas anteriores, con la fecha en que se probó, o se marca "sin confirmar".
 
-- La versión anterior de este archivo, con la historia del 09-11 al 16-11, el análisis completo de sensores de ángulo y el diseño del encoder, se ve con `git show 1eaf7a2:CONTEXTO.md`.
+- La versión anterior de este archivo, con la historia del 09-11 al 16-11, el análisis completo de sensores de ángulo y el diseño del encoder, se ve con `git show 6175a0e:CONTEXTO.md`.
 - **Otras ramas: no se usan como referencia**, salvo que el usuario lo pida. `manuales` (manuales de la tesis y un diseño con AS5600 sin montar), `muestra-citein` (interfaz sin grados de la presentación del 13-11), `backup-cambios-esp32` (encoder; tiene `codigoesp32.txt` con la clave del WiFi), `esp32-conexion` y `optimizaciones-esp32` (viejas).
 - `GUIA.md` e `INTEGRACION.md` están desactualizadas: describen el sistema en simulación, sin ESP32 (ver la sección 9).
 
@@ -161,7 +161,7 @@ ESP32 -> Raspberry   E altura=detenido cabeza=extendiendo piernas=contrayendo fi
 
 **No hace:** leer finales de la cabeza (previstos en 4 y 32), medir corriente, limitar el tiempo de marcha ni parar por ángulo. La altura no lleva finales de carrera (decisión del 24-11). Los estados y `final_piernas` de la línea `E` llegan al servidor, pero el servidor solo usa los nombres de las secciones.
 
-**Solo `main.py`:** `prueba_stepper.py` (prueba del stepper desde Thonny, con finales opcionales en GPIO 4 y 35) se borró el 24-11; sigue en git (`git show e1f6a15:esp32/prueba_stepper.py`). La conexión completa del DRV8825 quedó en el encabezado de `main.py`. Todo se prueba desde la página.
+**Solo `main.py`:** `prueba_stepper.py` (prueba del stepper desde Thonny, con finales opcionales en GPIO 4 y 35) se borró el 24-11; sigue en git (`git show 65025c1:esp32/prueba_stepper.py`). La conexión completa del DRV8825 quedó en el encabezado de `main.py`. Todo se prueba desde la página.
 
 ## 4. Servidor
 
@@ -462,7 +462,7 @@ Detener un rato: `sudo systemctl stop camilla-pagina camilla-red` (al reiniciar 
 
 **Hardware y conexión:**
 
-- **Ruido en el USB con motores** (09-11, con relés): con solo los relés, 0 errores en 1 minuto; con actuadores, 5. El kernel registró `cp210x ttyUSB0: usb_serial_generic_read_bulk_callback - urb stopped: -32`, y después Linux deja de leer el puerto hasta reabrirlo. `hardware.py` lo reabre solo (`99a91cf`), pero cada corte detiene el movimiento unos segundos. Con el BTS7960 se espera menos ruido. **Falta contar los errores con los puentes H y la red Camilla.** La reapertura solo se probó con un puerto simulado.
+- **Ruido en el USB con motores** (09-11, con relés): con solo los relés, 0 errores en 1 minuto; con actuadores, 5. El kernel registró `cp210x ttyUSB0: usb_serial_generic_read_bulk_callback - urb stopped: -32`, y después Linux deja de leer el puerto hasta reabrirlo. `hardware.py` lo reabre solo (`f754002`), pero cada corte detiene el movimiento unos segundos. Con el BTS7960 se espera menos ruido. **Falta contar los errores con los puentes H y la red Camilla.** La reapertura solo se probó con un puerto simulado.
 - **Thonny a veces no detiene el programa** ("Device is busy"): si la placa ya recibió órdenes, el watchdog está activo. Funciona apagar el servidor, presionar EN para un arranque limpio y luego Stop. Si falla, `mpremote`.
 - La Raspberry nunca marcó voltaje bajo con el ESP32 alimentado por su USB.
 
@@ -484,7 +484,7 @@ Detener un rato: `sudo systemctl stop camilla-pagina camilla-red` (al reiniciar 
 **Decisiones del usuario:**
 
 1. **Pantalla sin sensores:** seguir con grados estimados, pasar a SUBIENDO / BAJANDO / EN REPOSO, o poner sensores. En cualquier caso hay que decidir qué pasa con "Ir a", "Plano 0°" y los textos de 1°.
-2. **Sensor de ángulo de piernas:** decidido el MPU6050 bajo la sección (sección 8); código en la rama `mpu-angulos`, falta probarlo en la camilla. El AS5600 no cabe en la bisagra. Historia: el 11-11 se pensó en un encoder óptico en código Gray (rama `backup-cambios-esp32`) y el 20-11 en dos AS5600 (rama `manuales`); análisis viejo en `git show 1eaf7a2:CONTEXTO.md`.
+2. **Sensor de ángulo de piernas:** decidido el MPU6050 bajo la sección (sección 8); código en la rama `mpu-angulos`, falta probarlo en la camilla. El AS5600 no cabe en la bisagra. Historia: el 11-11 se pensó en un encoder óptico en código Gray (rama `backup-cambios-esp32`) y el 20-11 en dos AS5600 (rama `manuales`); análisis viejo en `git show 6175a0e:CONTEXTO.md`.
 3. **Perfiles:** registro abierto o que los cree el administrador.
 4. **Registro de uso:** solo cuentas y pacientes, o también un historial de quién movió la camilla y cuándo.
 5. **Altura:** resuelto el 28/29-11: el NEMA solo mueve el anillo que aprieta los botones de subir y bajar de la camilla; no carga a la persona. Falta medir cuántos pasos hay del centro a cada botón (los topes) en la camilla real.
@@ -609,7 +609,7 @@ Si `/dev/ttyUSB0` aparece y desaparece: `sudo apt remove -y brltty`. No copiar l
 ## 12. Raspberry real
 
 - Usuario `diegocardona`. Carpeta del proyecto: **`~/Desktop/Camilla`** (confirmado el 23-11).
-- **Rama instalada: `desarrollo-final`** (`b7895e3`, portal, el 24-11). Antes tenía `muestra-citein`, la de la presentación del 13-11. Para volver a ella: `git checkout muestra-citein` y reiniciar `camilla-pagina`. Desde `e1f6a15` (finales de piernas), `esp32/main.py` ya no es igual entre las dos ramas; `red/` sí.
+- **Rama instalada: `desarrollo-final`** (`2805e1e`, portal, el 24-11). Antes tenía `muestra-citein`, la de la presentación del 13-11. Para volver a ella: `git checkout muestra-citein` y reiniciar `camilla-pagina`. Desde `65025c1` (finales de piernas), `esp32/main.py` ya no es igual entre las dos ramas; `red/` sí.
 - **ESP32:** el 24-11 tenía el `main.py` de antes de los finales de piernas (respondió `# camilla lista`). El 26-11 (19:24) se le cargó desde el PC el `main.py` de `mpu-angulos` con los finales de piernas en `None`; por USB obedeció cabeza y piernas hacia los dos lados y los actuadores se movieron (1 s a cada lado). Respaldos en `camilla/respaldo-esp32/`.
 - **Tablet de control:** Huawei, Android 7, Chrome 101. Entra con el perfil del usuario (más adelante, el de la licenciada de fisioterapia) y "Recordar este equipo". IP 10.42.0.121 el 24-11. Se probó por `adb` con depuración USB (ya se puede apagar).
 - Python 3.13, pyserial 3.5, permiso `dialout`, hostapd, dnsmasq, nft y nmcli instalados. Red Camilla y arranque automático instalados y funcionando (12-11).
@@ -630,7 +630,7 @@ Si `/dev/ttyUSB0` aparece y desaparece: `sudo apt remove -y brltty`. No copiar l
 - Cabeza con los 2 actuadores 3000N y Piernas con los 2 de 1500N.
 - Definitivo: un BTS7960 por sección, con los actuadores en paralelo y un fusible retardado por módulo.
 - Altura con NEMA 17 y DRV8825 (13-11).
-- El servidor reabre el puerto si el ESP32 se queda mudo (`99a91cf`).
+- El servidor reabre el puerto si el ESP32 se queda mudo (`f754002`).
 - `compi.txt` no se agrega a `.gitignore` y no se sube.
 - Tablet fija de control (23-11): "Recordar este equipo", un perfil = una sesión, retoma el control al despertar solo si está libre, PIN de Registros con cierre a los 30 min, pantalla completa y app fijada en Android.
 - Portal (24-11): sin sesión, tipo hotel; con sesión, "sí hay internet" para que el equipo no salte de red (opción B).
