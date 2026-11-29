@@ -30,6 +30,9 @@ la altura frena a ALTURA_LENTO_VELOCIDAD al acercarse a un tope y no pasa de el.
 en marcha, al volver la cuenta no vale ("sin centro") hasta poner el centro otra vez.
 Modo manual: la altura se mueve con el pedal de la camilla. El NEMA queda suelto (EN = 1),
 no obedece ordenes y la cuenta deja de valer: al volver a automatico hay que poner el centro.
+El NEMA mueve un anillo por un tornillo: subiendo llega al boton de subir de la camilla y
+bajando, al de bajar. Quieto fuera del centro puede dejar un boton apretado, por eso la altura
+vuelve sola al centro: la manda la Raspberry (M altura 0) y, sin la Raspberry, el propio ESP32.
 
 Pines de la placa propia (25-11 y 26-11): EN de la altura en el 26 y extender piernas
 en el 13 (antes 13 y 26); cabeza extender en el 22 y retraer en el 23 (antes 18 y 19).
@@ -70,6 +73,9 @@ A cada orden valida responde con el estado de todas las secciones:
 
 Seguridad:
     - Una seccion se detiene sola si pasan LIMITE_SIN_ORDEN_MS sin recibir su M.
+    - Si pasan SIN_RASPBERRY_MS sin ninguna linea valida de la Raspberry (cable suelto,
+      servidor caido o encendido sin ella), la altura vuelve sola al centro (con centro y
+      en automatico) y se queda ahi.
     - Piernas se detiene al tocar su final de carrera (PIERNAS_FINAL_ARRIBA/ABAJO), cuando
       esten instalados (26-11: todavia no; sin finales, final_piernas no sale en la linea E).
     - Un MPU que falla no detiene nada: los motores siguen y la linea E dice "falla".
@@ -130,6 +136,9 @@ ARCHIVO_CALIBRACION = "calibracion.json"   # en la memoria del ESP32: cargar mai
 ACTIVO_BAJO = True          # reles: True si el modulo se activa con 0
 PAUSA_CAMBIO_MS = 300       # pausa entre apagar un motor y volver a arrancarlo
 LIMITE_SIN_ORDEN_MS = 500   # sin ordenes durante este tiempo, la seccion se detiene
+SIN_RASPBERRY_MS = 1000     # sin ninguna linea valida de la Raspberry (manda una cada 200 ms) durante
+                            #   este tiempo, la altura vuelve sola al centro: el anillo no debe quedar
+                            #   apretando un boton de la camilla
 WATCHDOG_MS = 2000          # si el programa se cuelga este tiempo, la placa se reinicia
 LARGO_MAXIMO = 64           # una linea mas larga se descarta
 # -----------------------------------
@@ -141,6 +150,7 @@ NOMBRE_FINAL = {"": "no", "a": "arriba", "b": "abajo", "ab": "falla"}   # "ab": 
 
 led = Pin(2, Pin.OUT, value=0)
 perro = None
+ultima_valida = time.ticks_ms()     # cuando llego la ultima linea valida de la Raspberry
 
 
 def poner_rele(rele, encendido):
@@ -594,7 +604,8 @@ def ajustar_altura(accion):
 
 def volver_al_centro(ahora):
     """M altura 0: va sola hacia el paso 0 y se detiene ahi, como en un tope. Solo con centro y
-    en automatico. La Raspberry la repite cada 200 ms: sin ella, para igual que con M."""
+    en automatico. La Raspberry la repite cada 200 ms; si la Raspberry se pierde, la llama
+    sin_raspberry() en cada vuelta del bucle."""
     if ALTURA is None or ALTURA.manual or not ALTURA.centro:
         return
     ALTURA.contar()
@@ -604,6 +615,14 @@ def volver_al_centro(ahora):
         ALTURA.objetivo = 0
         ALTURA.vuelta = "b" if ALTURA.pasos > 0 else "a"
     SECCIONES["altura"].mover(ALTURA.vuelta, ahora)
+
+
+def sin_raspberry(ahora):
+    """Sin lineas validas de la Raspberry durante SIN_RASPBERRY_MS, la altura vuelve sola al centro,
+    como con M altura 0 pero sin que nadie la repita, y se queda ahi. Cabeza y piernas ya se
+    detuvieron solas (LIMITE_SIN_ORDEN_MS). Cuando la Raspberry vuelve, manda ella."""
+    if ALTURA is not None and time.ticks_diff(ahora, ultima_valida) > SIN_RASPBERRY_MS:
+        volver_al_centro(ahora)
 
 
 def texto_altura():
@@ -641,7 +660,7 @@ def responder():
 
 
 def procesar(linea, ahora):
-    global perro
+    global perro, ultima_valida
     separador = linea.rfind("*")
     if separador < 0:
         return
@@ -649,6 +668,7 @@ def procesar(linea, ahora):
     if linea[separador + 1:].strip() != comprobacion(texto):
         return      # linea danada: se ignora y, si era un mover, la seccion se detiene sola
 
+    ultima_valida = ahora
     if perro is None:
         perro = machine.WDT(timeout=WATCHDOG_MS)
 
@@ -702,6 +722,7 @@ def bucle():
             elif codigo != 13:
                 linea = linea + chr(codigo) if len(linea) < LARGO_MAXIMO else ""
 
+        sin_raspberry(ahora)
         activo = False
         for seccion in SECCIONES.values():
             seccion.atender(ahora)

@@ -1,6 +1,5 @@
 import collections
 import json
-import math
 import re
 import secrets
 import sys
@@ -21,12 +20,14 @@ IP_RED = "10.42.0.1"  # IP de la Raspberry en su propia red WiFi "Camilla"
 TIEMPO_LIBERAR = 10  # segundos sin noticias de quien tiene el control para liberarlo (la pagina consulta cada 300 ms)
 ESPERA_SOLICITUD = 35  # segundos que dura un pedido de control sin respuesta (las paginas cuentan 30)
 HOMBRE_MUERTO = 1.0  # segundos sin "mover" para parar un motor continuo (la pagina lo repite mientras se mantiene el boton)
-# "Volver al centro sola" (interruptor del perfil Desarrollador): la altura vuelve al paso 0
+# La altura vuelve sola al centro (paso 0), siempre y con cualquier rol. El NEMA mueve un anillo por un
+# tornillo: subiendo, el anillo llega al boton de subir de la camilla y bajando, al de bajar. Quieto
+# fuera del centro puede dejar un boton apretado y la camilla seguiria moviendose. La unica excepcion
+# es calibrar: un desarrollador con el control deja la altura donde la suelta (salvo con el PARO).
 VUELTA_ESPERA = 0.5  # segundos desde que se suelta el ultimo boton (26-11: 5; 27-11: 7 y luego 0.5)
 VUELTA_REVISAR = 0.1  # cada cuanto se revisa la vuelta, para que empiece a tiempo (lo demas de vigilar, cada 0.5 s)
 VUELTA_CENTRO = 3  # a esta distancia del 0 (en pasos) ya esta en el centro
-VUELTA_TRABADA = 2.0  # segundos sin que cambien los pasos: se cancela
-VUELTA_MAXIMA = 120  # segundos: una vuelta mas larga se cancela
+VUELTA_TRABADA = 2.0  # segundos sin que cambien los pasos: se anota en el registro y sigue intentando
 SESION_HORAS = 12  # una sesion que no se usa en este tiempo se borra
 IP_CON_SESION = 60 * 60  # el reparto de IP de la red Camilla dura 60 min: antes nadie mas puede tener esa IP
 # Como preguntan los celulares si hay internet, y la respuesta que significa "si"
@@ -108,9 +109,9 @@ class Camilla:
         self.respuestas = {}  # token de quien pidio el control -> {"aceptada", "usuario"}: se entrega una vez
         self.paro = False  # paro de emergencia: lo puede activar o liberar cualquiera
         self.motor = None  # motor continuo en marcha: {"seccion", "dir", "visto"}
-        self.volver_altura = False  # interruptor del desarrollador: la altura vuelve sola al centro (al arrancar, apagado)
-        self.ultima_pulsacion = None  # ultimo boton (mover o ajuste de la altura): desde ahi cuenta VUELTA_ESPERA
-        self.volviendo = None  # {"desde", "pasos", "visto"} mientras la altura vuelve sola al centro
+        self.ultima_pulsacion = None  # ultimo boton (mover, soltar o ajuste de la altura): desde ahi cuenta VUELTA_ESPERA
+        self.movio_altura = None  # usuario que movio la altura por ultima vez con un boton (para saber si calibra)
+        self.volviendo = None  # {"desde", "pasos", "inicio", "visto", "avisado"} mientras la altura vuelve sola al centro
         self.hardware = hardware.Simulador()  # al arrancar, servidor.py pone aqui el ESP32
 
     # ---------- sesiones ----------
@@ -182,6 +183,7 @@ class Camilla:
         self.parar_motores("cambio de control")  # quien pierde el control no deja nada en marcha
         anotar(f"control: {self.titular or 'nadie'} -> {nuevo or 'nadie'} ({motivo})")
         self.titular = nuevo
+        self.movio_altura = None  # deja de calibrar: si la altura quedo fuera del centro, vuelve sola
         if self.solicitud and self.solicitud["usuario"] == nuevo:
             self.solicitud = None
 
@@ -240,11 +242,10 @@ class Camilla:
         return usuario == self.titular and not self.paro and self.hardware.disponible(seccion)
 
     def parar_motores(self, motivo):
+        """Para los motores de los botones. Si la altura estaba volviendo al centro, la vuelta
+        arranca otra vez en la siguiente revision (atender_vuelta): tambien con el PARO."""
         if self.motor:
             anotar(f"motor {self.motor['seccion']} parado ({motivo})")
-        if self.volviendo:
-            anotar(f"la altura dejo de volver al centro ({motivo})")
-            self.ultima_pulsacion = None  # para volver otra vez hace falta otro boton
         self.motor = None
         self.volviendo = None
         self.hardware.parar()
@@ -253,7 +254,14 @@ class Camilla:
         """Arranca un motor continuo. La pagina repite la orden mientras se mantiene el boton."""
         if not self.puede_mover(usuario, seccion):
             return False, None  # se descarta en silencio
+        if seccion != "altura" and self.altura_debe_volver():
+            # El anillo de la altura puede estar apretando un boton de la camilla: primero vuelve al
+            # centro (sin esperar) y despues, con las repeticiones del boton, arranca esta seccion
+            self.ultima_pulsacion = None
+            return False, None
         self.ultima_pulsacion = time.monotonic()
+        if seccion == "altura":
+            self.movio_altura = usuario
         if self.volviendo:  # el boton manda: la nueva orden reemplaza a "M altura 0"
             anotar(f"la altura dejo de volver al centro ({usuario} toco un boton)")
             self.volviendo = None
@@ -329,79 +337,64 @@ class Camilla:
     def rol_titular(self):
         return next((s["rol"] for s in self.sesiones.values() if s["usuario"] == self.titular), None)
 
-    def cambiar_volver(self, usuario, activo):
-        """Interruptor "Volver al centro sola": solo el perfil Desarrollador (lo revisa accion_altura)."""
-        if activo != self.volver_altura:
-            anotar(f"{usuario} {'prendio' if activo else 'apago'} la vuelta sola al centro de la altura")
-        self.volver_altura = activo
-        if activo:
-            self.ultima_pulsacion = time.monotonic()  # prenderlo cuenta como pulsar un boton
-        elif self.volviendo:
-            self.terminar_vuelta(f"la altura dejo de volver al centro ({usuario} apago la vuelta sola)")
-        return True, None
+    def calibrando(self):
+        """Un desarrollador tiene el control y fue el ultimo en mover la altura: la deja donde la
+        suelta, para poder guardar los topes. Con el PARO no cuenta: vuelve igual."""
+        return bool(not self.paro and self.titular and self.movio_altura == self.titular
+                    and self.rol_titular() == "dev")
 
-    def cancelar_vuelta(self, usuario):
-        """"Detener aquí": corta la vuelta, o la cuenta atras, hasta el proximo boton."""
-        if self.volviendo:
-            self.terminar_vuelta(f"la altura dejo de volver al centro ({usuario} la detuvo)")
-        elif self.ultima_pulsacion is not None:
-            self.ultima_pulsacion = None
-            anotar(f"{usuario} dejo la altura donde estaba (no vuelve al centro)")
-        return True, None
-
-    def vuelta_posible(self):
-        """La altura puede volver sola: interruptor prendido, un desarrollador con el control, sin paro,
-        ningun motor por boton, y la altura en automatico, con centro y fuera de el."""
+    def altura_debe_volver(self):
+        """La altura (en automatico y con centro) esta fuera del centro y nadie la esta calibrando:
+        su anillo puede estar apretando un boton de la camilla."""
         a = self.altura()
-        return bool(self.volver_altura and self.titular and self.rol_titular() == "dev" and not self.paro
-                    and not self.motor and a and a["modo"] == "auto" and a["centro"]
-                    and abs(a["pasos"]) > VUELTA_CENTRO and self.hardware.disponible("altura"))
-
-    def espera_vuelta(self, t):
-        """Segundos que faltan para que la altura vuelva sola al centro, o None si no va a volver."""
-        if self.volviendo or self.ultima_pulsacion is None or not self.vuelta_posible():
-            return None
-        return max(0.0, VUELTA_ESPERA - (t - self.ultima_pulsacion))
+        return bool(a and a["modo"] == "auto" and a["centro"] and abs(a["pasos"]) > VUELTA_CENTRO
+                    and self.hardware.disponible("altura") and not self.calibrando())
 
     def terminar_vuelta(self, texto):
         self.volviendo = None
-        self.ultima_pulsacion = None  # una vuelta por pulsacion: sin esto, un paso de mas la haria volver otra vez
         self.hardware.parar()
         anotar(texto)
 
     def atender_vuelta(self, t):
-        """Desde vigilar(): empieza la vuelta al cumplirse la espera, y la sigue hasta el centro."""
+        """Desde vigilar(), cada VUELTA_REVISAR: VUELTA_ESPERA despues del ultimo boton (sin boton
+        reciente, enseguida) empieza la vuelta, y la sigue hasta el centro. Va con cualquier rol, con
+        el control libre y con el PARO; no mientras un boton mueve la altura ni mientras se calibra."""
         if not self.volviendo:
-            espera = self.espera_vuelta(t)
-            if espera is not None and espera <= 0:
-                pasos = self.altura()["pasos"]
-                self.volviendo = {"desde": t, "pasos": pasos, "inicio": pasos, "visto": t}
-                anotar(f"la altura vuelve sola al centro desde {pasos} pasos" + (" (simulado)" if self.hardware.simulado else ""))
-                self.hardware.mover("altura", 0)  # el ESP32 elige el sentido y para en el 0
+            if self.motor and self.motor["seccion"] == "altura":
+                return  # la mueve un boton
+            if not self.altura_debe_volver():
+                return
+            if self.ultima_pulsacion is not None and t - self.ultima_pulsacion < VUELTA_ESPERA:
+                return
+            if self.motor:  # otra seccion no deberia ir (mover() no la deja arrancar), pero por si acaso
+                anotar(f"motor {self.motor['seccion']} parado (la altura vuelve al centro)")
+                self.motor = None
+            pasos = self.altura()["pasos"]
+            self.volviendo = {"desde": t, "pasos": pasos, "inicio": pasos, "visto": t, "avisado": False}
+            anotar(f"la altura vuelve sola al centro desde {pasos} pasos" + (" (simulado)" if self.hardware.simulado else ""))
+            self.hardware.mover("altura", 0)  # el ESP32 elige el sentido y para en el 0
             return
         a = self.altura()
         v = self.volviendo
         if not a or not self.hardware.disponible("altura"):
-            motivo = "se perdio la conexion con el ESP32"
-        elif self.titular is None or self.rol_titular() != "dev":
-            motivo = "el control ya no es de un desarrollador"
+            # sin la Raspberry, el ESP32 la lleva solo al centro (SIN_RASPBERRY_MS en main.py)
+            self.terminar_vuelta("la altura dejo de volver al centro (se perdio la conexion con el ESP32)")
         elif a["modo"] != "auto" or not a["centro"]:
-            motivo = "la altura quedo sin centro"
+            self.terminar_vuelta("la altura dejo de volver al centro (quedo en manual o sin centro)")
         elif abs(a["pasos"]) <= VUELTA_CENTRO or a["pasos"] * v["inicio"] < 0:
             self.terminar_vuelta(f"la altura llego al centro ({a['pasos']} pasos)")
-            return
         elif a["pasos"] != v["pasos"]:
             v.update(pasos=a["pasos"], visto=t)
-            motivo = "tardo demasiado" if t - v["desde"] > VUELTA_MAXIMA else None
-        else:
-            motivo = "no avanza" if t - v["visto"] > VUELTA_TRABADA else None
-        if motivo:
-            self.terminar_vuelta(f"la altura dejo de volver al centro ({motivo})")
+        elif t - v["visto"] > VUELTA_TRABADA and not v["avisado"]:
+            v["avisado"] = True  # no se corta: quieta fuera del centro podria dejar un boton apretado
+            anotar("la altura no avanza al volver al centro: sigue intentando (revisa el motor y el anillo)")
 
     def estado_vuelta(self, t):
-        espera = self.espera_vuelta(t)
-        return {"activa": self.volver_altura, "volviendo": bool(self.volviendo),
-                "en": None if espera is None else math.ceil(espera)}
+        """Para la depuracion: si vuelve ahora, si se esta calibrando y en cuantos segundos empezaria."""
+        en = None
+        if not self.volviendo and self.altura_debe_volver() and not (self.motor and self.motor["seccion"] == "altura"):
+            en = 0.0 if self.ultima_pulsacion is None else round(max(0.0, VUELTA_ESPERA - (t - self.ultima_pulsacion)), 1)
+        return {"volviendo": bool(self.volviendo), "calibrando": self.calibrando(), "en": en}
 
     def cambiar_paro(self, activo, quien):
         if activo != self.paro:
@@ -447,8 +440,6 @@ class Camilla:
             "paro": self.paro,
             "simulacion": self.hardware.simulado,
             "hardware": equipo,
-            # "Volver al centro sola": {activa, volviendo, en (segundos que faltan o None)}
-            "vuelta_altura": self.estado_vuelta(time.monotonic()),
             # el pedido de control solo le llega a quien tiene el control
             "solicitud": ({"id": self.solicitud["id"], "usuario": self.solicitud["nombre"]}
                           if self.solicitud and usuario and usuario == self.titular else None),
@@ -545,10 +536,6 @@ def accion_altura(c, d, s, t):
     if s["rol"] != "dev":
         return False, "Solo el perfil Desarrollador puede cambiar la altura entre automático y manual o calibrar sus pasos."
     accion = d.get("accion")
-    if accion in ("volver_si", "volver_no"):
-        return c.cambiar_volver(s["usuario"], accion == "volver_si")
-    if accion == "cancelar_vuelta":
-        return c.cancelar_vuelta(s["usuario"])
     if accion not in ("centro", "arriba", "abajo", "borrar", "manual", "auto"):
         return False, None
     return c.ajustar_altura(s["usuario"], accion)
