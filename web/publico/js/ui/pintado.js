@@ -101,7 +101,7 @@ function pintarSensor(seccion) {
 
 /* Altura: automatico o manual (pedal), su aviso y el panel de pasos (solo el perfil Desarrollador) */
 const AVISO_ALTURA = {
-  manual:       ['alert-warning', 'Manual: la altura se mueve con el pedal de la camilla. Sus botones están bloqueados.'],
+  manual:       ['alert-warning', 'Manual: la altura se mueve con el pedal de la camilla.'],
   sincentro:    ['alert-warning', 'Falta poner el centro de la altura: queda bloqueada hasta que el perfil Desarrollador lo ponga.'],
   sincentroDev: ['alert-info', 'Sin centro: la cuenta de pasos no vale y la altura va despacio. Llévala al centro y toca «Aquí es el centro» en Pasos.']
 };

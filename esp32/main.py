@@ -47,8 +47,9 @@ Angulo real de piernas y cabeza: un MPU6050 (modulo GY-521) debajo de cada secci
 cada uno con su propio I2C (el ESP32 tiene dos): piernas SCL 21 y SDA 19 (J7 de la
 placa), cabeza SCL 5 y SDA 18 (J8). Los dos con AD0 a GND (direccion 0x68). Cada bus
 tiene su frecuencia, y si un cable falla el otro sensor sigue leyendo. Se calibra desde la pagina con la seccion quieta: primero "plano"
-(a 0 grados) y despues "subido" (unos 30 grados). Con esas dos lecturas el ESP32 sabe
-alrededor de que eje gira la seccion, asi que no importa como quedo montado el modulo.
+(0 grados: abajo del todo) y despues "subido" (lo mas alto). Con esas dos lecturas el ESP32
+sabe alrededor de que eje gira la seccion, asi que no importa como quedo montado el modulo.
+Para afinar a 1 grado: tabla de correccion con esp32/calibrar_mpu.py y el nivel del celular.
 La calibracion queda en calibracion_sensores.json, en la memoria del ESP32.
 
 Ordenes que recibe, una por linea, terminadas en *XX (comprobacion en hexadecimal):
@@ -58,7 +59,10 @@ Ordenes que recibe, una por linea, terminadas en *XX (comprobacion en hexadecima
     S piernas          detener esa seccion
     X                  detener todo
     P                  la Raspberry sigue conectada
-    C piernas plano    calibrar el MPU de esa seccion (plano o subido), con la seccion quieta
+    C piernas plano    calibrar el MPU de esa seccion (plano o subido), con la seccion quieta:
+                       promedia CALIBRAR_MS y avisa con "# piernas plano: ..."
+    C piernas punto 30 punto de la tabla de correccion: aqui son 30 grados reales (calibrar_mpu.py)
+    C piernas borrar   borra la tabla de correccion (plano y subido tambien la borran)
     T altura centro    pasos de la altura: centro (cuenta en 0), arriba o abajo (tope donde
                        esta ahora) o borrar (sin topes), con la altura quieta y en automatico
     A altura manual    modo de la altura: manual (pedal) o auto
@@ -127,13 +131,15 @@ PIERNAS_MPU = 0x68          # piernas: direccion de su MPU6050 (AD0 a GND); None
 PIERNAS_SCL = 21            # piernas: su propio I2C (placa J7)
 PIERNAS_SDA = 19
 PIERNAS_I2C_HZ = 50000      # piernas: velocidad del I2C; si falla con el cable puesto, 20000
-CABEZA_MPU = None           # cabeza: 0x68 (AD0 a GND) cuando se conecte; None si no esta conectado
+CABEZA_MPU = 0x68           # cabeza: direccion de su MPU6050 (AD0 a GND); None si no esta conectado
 CABEZA_SCL = 5              # cabeza: su propio I2C (placa J8)
 CABEZA_SDA = 18
 CABEZA_I2C_HZ = 20000       # cabeza: cable de unos 2 m, mas lento aguanta mejor el ruido
 MPU_CADA_MS = 100           # MPU6050: cada cuanto se lee cada modulo
 MPU_SUAVIZADO = 0.3         # MPU6050: cuanto pesa cada lectura nueva (0 a 1; menos = mas suave y mas lento)
 CALIBRACION_MINIMA = 15     # MPU6050: grados que "subido" tiene que quedar lejos de "plano"
+CALIBRAR_MS = 3000          # MPU6050: al calibrar se promedia este tiempo (la seccion quieta)
+PUNTOS_MAXIMO = 20          # MPU6050: puntos de la tabla de correccion por sensor
 ARCHIVO_CALIBRACION = "calibracion_sensores.json"   # "plano" y "subido" de los MPU6050: cargar main.py no lo borra
 ARCHIVO_CALIBRACION_VIEJO = "calibracion.json"      # su nombre hasta el 29-11: si solo esta ese, se pasa al nuevo
 ACTIVO_BAJO = True          # reles: True si el modulo se activa con 0
@@ -397,7 +403,9 @@ class Inclinometro:
         self.reintento = 0      # sin respuesta, se vuelve a probar desde este momento
         self.plano = guardado.get("plano")
         self.subido = guardado.get("subido")
+        self.puntos = guardado.get("puntos") or []   # tabla de correccion: [[medido, real], ...]
         self.poco = False       # el ultimo "subido" quedo demasiado cerca de "plano"
+        self.medicion = None    # calibrando: promedio en curso
         self.eje = None         # eje de la bisagra (unitario), calculado con plano y subido
         self.preparar()
         self.despertar()
@@ -435,16 +443,35 @@ class Inclinometro:
         if x == 0 and y == 0 and z == 0:    # se reinicio (cable flojo) y quedo dormido
             self.despertar()
             return
+        if self.medicion is not None:
+            m = self.medicion["suma"]
+            m[0], m[1], m[2] = m[0] + x, m[1] + y, m[2] + z
+            self.medicion["n"] += 1
         if self.gravedad is None:
             self.gravedad = [x, y, z]
         else:
             self.gravedad = [g + (n - g) * MPU_SUAVIZADO for g, n in zip(self.gravedad, (x, y, z))]
 
+    def medido(self, g):
+        """Angulo sin corregir, con plano y subido."""
+        return math.atan2(punto(self.eje, cruz(self.plano, g)), punto(self.plano, g)) * 57.29578
+
+    def corregir(self, a):
+        """Tabla de correccion: interpola entre puntos; fuera de ella, suma lo del punto de la orilla."""
+        p = self.puntos
+        if not p:
+            return a
+        if a <= p[0][0]:
+            return a + p[0][1] - p[0][0]
+        for (m0, r0), (m1, r1) in zip(p, p[1:]):
+            if a <= m1:
+                return r0 + (a - m0) * (r1 - r0) / (m1 - m0)
+        return a + p[-1][1] - p[-1][0]
+
     def angulo(self):
         if self.gravedad is None or self.eje is None:
             return None
-        g = self.gravedad
-        return math.atan2(punto(self.eje, cruz(self.plano, g)), punto(self.plano, g)) * 57.29578
+        return self.corregir(self.medido(self.gravedad))
 
     def estado(self):
         """Para la linea E: el angulo con un decimal, o por que no lo hay."""
@@ -456,22 +483,30 @@ class Inclinometro:
             return "poco" if self.poco else "plano"
         return "%.1f" % self.angulo()
 
-    def guardar(self, posicion):
-        """La lectura actual pasa a ser "plano" o "subido". True si cambio la calibracion."""
-        if self.gravedad is None:
-            return False
-        actual = [round(c) for c in self.gravedad]
+    def guardar(self, posicion, actual, real=None):
+        """actual (promedio) pasa a ser "plano", "subido" o un punto de la tabla.
+        Devuelve el texto del aviso; None si no cambio nada."""
+        if posicion == "punto":
+            if self.eje is None:
+                return None
+            medido = round(self.medido(actual), 2)
+            puntos = [q for q in self.puntos if abs(q[0] - medido) >= 1]    # reemplaza uno muy cercano
+            if len(puntos) >= PUNTOS_MAXIMO:
+                return None
+            self.puntos = sorted(puntos + [[medido, real]])
+            return "punto %.2f -> %.1f (%d en la tabla)" % (medido, real, len(self.puntos))
         if posicion == "plano":
             self.plano, self.subido, self.poco = actual, None, False
         elif not self.plano:
-            return False
+            return None
         elif grados_entre(self.plano, actual) < CALIBRACION_MINIMA:
             self.poco = True
-            return False
+            return None
         else:
             self.subido, self.poco = actual, False
+        self.puntos = []        # la tabla depende de plano y subido
         self.preparar()
-        return True
+        return posicion + " guardado"
 
 
 def leer_calibracion():
@@ -584,15 +619,42 @@ for _id, (_nombre, _direccion, _scl, _sda, _hz) in enumerate(_mpu):
 def guardar_calibracion():
     datos = leer_calibracion()      # conserva la de un MPU que hoy no este conectado
     for nombre, sensor in SENSORES.items():
-        datos[nombre] = {"plano": sensor.plano, "subido": sensor.subido}
+        datos[nombre] = {"plano": sensor.plano, "subido": sensor.subido, "puntos": sensor.puntos}
     escribir_guardado(ARCHIVO_CALIBRACION, datos)
 
 
-def calibrar(nombre, posicion):
-    if SECCIONES[nombre].marcha is not None:
-        return      # en marcha la lectura se mueve: solo con la seccion quieta
-    if SENSORES[nombre].guardar(posicion):
+def calibrar(nombre, posicion, real, ahora):
+    """Empieza a promediar CALIBRAR_MS; lo termina atender_calibraciones(). "borrar" quita la tabla."""
+    sensor = SENSORES[nombre]
+    if posicion == "borrar":
+        sensor.puntos = []
         guardar_calibracion()
+        print("# %s borrar: tabla borrada" % nombre)
+        return
+    if SECCIONES[nombre].marcha is not None or sensor.gravedad is None:
+        return      # en marcha la lectura se mueve: solo con la seccion quieta
+    sensor.medicion = {"posicion": posicion, "real": real, "suma": [0, 0, 0], "n": 0,
+                       "hasta": time.ticks_add(ahora, CALIBRAR_MS)}
+
+
+def atender_calibraciones(ahora):
+    for nombre, sensor in SENSORES.items():
+        m = sensor.medicion
+        if m is None:
+            continue
+        if SECCIONES[nombre].marcha is not None:
+            sensor.medicion = None
+            print("# %s %s: cancelado, se movio" % (nombre, m["posicion"]))
+        elif time.ticks_diff(ahora, m["hasta"]) >= 0:
+            sensor.medicion = None
+            if m["n"] < CALIBRAR_MS // MPU_CADA_MS // 2:
+                print("# %s %s: fallo, pocas lecturas" % (nombre, m["posicion"]))
+                continue
+            promedio = [round(c / m["n"], 1) for c in m["suma"]]
+            texto = sensor.guardar(m["posicion"], promedio, m["real"])
+            if texto:
+                guardar_calibracion()
+            print("# %s %s: %s" % (nombre, m["posicion"], texto or "no se guardo (" + sensor.estado() + ")"))
 
 
 def ajustar_altura(accion):
@@ -706,8 +768,15 @@ def procesar(linea, ahora):
         SECCIONES[partes[1]].detener()
     elif orden == "X" and len(partes) == 1:
         detener_todo()
-    elif orden == "C" and len(partes) == 3 and partes[1] in SENSORES and partes[2] in ("plano", "subido"):
-        calibrar(partes[1], partes[2])
+    elif orden == "C" and len(partes) == 3 and partes[1] in SENSORES and partes[2] in ("plano", "subido", "borrar"):
+        calibrar(partes[1], partes[2], None, ahora)
+    elif orden == "C" and len(partes) == 4 and partes[1] in SENSORES and partes[2] == "punto":
+        try:
+            real = float(partes[3])
+        except ValueError:
+            real = None
+        if real is not None and -90 <= real <= 90:
+            calibrar(partes[1], "punto", real, ahora)
     elif orden == "T" and len(partes) == 3 and partes[1] == "altura" and partes[2] in ("centro", "arriba", "abajo", "borrar"):
         ajustar_altura(partes[2])
     elif orden == "A" and len(partes) == 3 and partes[1] == "altura" and partes[2] in ("manual", "auto"):
@@ -730,6 +799,7 @@ def bucle():
             proxima_lectura = time.ticks_add(ahora, MPU_CADA_MS)
             for sensor in SENSORES.values():
                 sensor.leer(ahora)
+            atender_calibraciones(ahora)
 
         for _ in range(LARGO_MAXIMO):
             if not entrada.poll(0):

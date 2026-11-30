@@ -61,9 +61,10 @@
           <button type="button" class="btn-close ms-auto" data-cerrar-calibrar="piernas" aria-label="Cerrar calibración"></button>
         </div>
         <ol class="small ps-3 mb-2">
-          <li>Baja la sección a plano y confírmalo con el nivel del celular: 0&deg;. Toca <b>Guardar plano</b>.</li>
-          <li>Sube la sección unos 30&deg; (al menos 15&deg;) y toca <b>Guardar subido</b>.</li>
-          <li>Comprueba con el nivel del celular a 15&deg; y 30&deg;: la diferencia debe ser de 1&deg; o menos.</li>
+          <li>Baja la sección del todo (0&deg;) y toca <b>Guardar plano</b>.</li>
+          <li>Súbela lo más alto (al menos 15&deg;) y toca <b>Guardar subido</b>.</li>
+          <li>Cada uno mide 3 s: no la muevas.</li>
+          <li>Comprueba con el nivel del celular. Para afinar a 1&deg;: <code>esp32/calibrar_mpu.py</code> (guardar plano o subido borra su tabla).</li>
         </ol>
         <div class="d-flex gap-2 flex-wrap">
           <button type="button" class="btn btn-outline-primary flex-fill tipo-titulo text-uppercase fw-semibold"

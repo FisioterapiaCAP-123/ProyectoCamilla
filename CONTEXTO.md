@@ -6,6 +6,34 @@
 - **Otras ramas: no se usan como referencia**, salvo que el usuario lo pida. `manuales` (manuales de la tesis y un diseño con AS5600 sin montar), `muestra-citein` (interfaz sin grados de la presentación del 13-11), `backup-cambios-esp32` (encoder; tiene `codigoesp32.txt` con la clave del WiFi), `esp32-conexion` y `optimizaciones-esp32` (viejas).
 - `GUIA.md` e `INTEGRACION.md` están desactualizadas: describen el sistema en simulación, sin ESP32 (ver la sección 9).
 
+## Pendiente: calibración fina de los MPU (30-11-2026)
+
+**Meta:** que el ángulo de piernas y cabeza se muestre de 1 en 1 grado; si no se logra, de 5 en 5.
+
+**Cómo (acordado el 29-11):** el usuario mueve cada sección con los switches de los actuadores (puede que la placa no esté lista) y dice en el chat "estamos en 10", "ahora en 20"… según el nivel del celular. Claude no mueve motores: solo lee el sensor y guarda, con órdenes sueltas de `esp32/calibrar_mpu.py`.
+
+**Antes de empezar:**
+
+1. ESP32 conectado a la PC por USB (COM4), sin el servidor corriendo.
+2. Subir el `main.py` nuevo con `camilla/herramientas/subir_main.py` (respalda la calibración primero).
+3. Comprobar: `python esp32/calibrar_mpu.py COM4 estado`.
+
+**Pasos por sección:**
+
+| Paso | Qué hace el usuario | Qué corre Claude |
+|---|---|---|
+| Ruido | La deja quieta 1 minuto | `medir piernas 60` |
+| Plano | En 0° y celular en cero | `plano piernas` |
+| Subido | Lo más alto | `subido piernas` |
+| Tabla | Baja y dice "estamos en 40", "en 30"… hasta 0 | `punto piernas 40`, `punto piernas 30`… |
+| Verificar | Para en 35, 25, 15, 5 | `verificar piernas 35`… |
+
+- **El 0:** piernas = abajo del todo (el celular se pone en cero sobre la sección). Cabeza = plana, alineada con el asiento (el celular se pone en cero sobre el asiento); su final de abajo queda por debajo, así que tiene ángulos negativos (−10, −20).
+- **Quieta en cada punto:** el guion espera 2 s y luego el ESP32 promedia 3 s. Si se mueve, el punto se cancela.
+- **Resultado:** error ≤ 1° y ruido < 0.3° → 1 en 1. Error ≤ 2.5° → 5 en 5 (`ANGULO_SENSOR.paso = 5` en `web/publico/js/config.js`). Si no, revisar que el sensor no esté flojo y repetir.
+- **Informe:** todo queda en `esp32/informes_calibracion/calibracion_mpu_2026-11-30.csv`. Claude lo revisa para validar.
+- Guardar "plano" o "subido" otra vez borra la tabla de esa sección. Detalle técnico: sección 3, "Sensores de ángulo".
+
 ## 1. Estado en una mirada
 
 | Parte | Estado |
@@ -96,12 +124,13 @@ compi.txt     (sin seguimiento en git) código del compañero. TIENE LA CLAVE DE
 | `ALTURA_LENTO_PASOS` | 100 (desde el 27-11; antes 400 y luego 150) | A menos de estos pasos de un tope (o del centro, si vuelve sola) la altura frena a `ALTURA_LENTO_VELOCIDAD`. Frenar de 500 a 50 toma unos 83 pasos: con una zona de menos de 90 llega rápido al tope (con 50, a unos 320 pasos/s) |
 | `ALTURA_LENTO_VELOCIDAD` | 50 (desde el 27-11; antes era `PASOS_INICIO`, 250, y luego 120) | Pasos/s cerca de un tope o del centro (vuelta sola), y siempre con topes pero sin centro. Si arranca ya dentro de la zona lenta, arranca a esta velocidad |
 | `ARCHIVO_ALTURA` | `calibracion_altura.json` | Centro, topes, pasos y modo de la altura, en la memoria del ESP32; cargar `main.py` no lo borra. Hasta el 29-11 se llamaba `altura.json` (`ARCHIVO_ALTURA_VIEJO`): si al arrancar solo está el viejo, `leer_guardado()` lo pasa al nombre nuevo y lo borra, sin recalibrar |
-| `PIERNAS_MPU`, `CABEZA_MPU` | `0x68`, `None` | Dirección del MPU6050 de cada sección (`None` = sin sensor). Los dos con AD0 a GND, porque cada uno va en su bus: cabeza será `0x68` al conectarse (con AD0 a VCC, `0x69`). |
+| `PIERNAS_MPU`, `CABEZA_MPU` | `0x68`, `0x68` | Dirección del MPU6050 de cada sección (`None` = sin sensor). Los dos con AD0 a GND, porque cada uno va en su bus. Cabeza se activó el 29-11 (ya está montado); si no responde, la línea `E` dice `falla` y nada se detiene. |
 | `PIERNAS_SCL`, `PIERNAS_SDA`, `PIERNAS_I2C_HZ` | 21, 19, 50000 | I2C 0, solo para el MPU de piernas (J7). Si falla con el cable puesto, 20000. |
 | `CABEZA_SCL`, `CABEZA_SDA`, `CABEZA_I2C_HZ` | 5, 18, 20000 | I2C 1, solo para el MPU de cabeza (J8). Más lento por el cable de unos 2 m. |
 | `MPU_CADA_MS`, `MPU_SUAVIZADO` | 100, 0.3 | Se lee cada MPU cada 100 ms y se suaviza (además del filtro de 5 Hz del chip) |
 | `CALIBRACION_MINIMA` | 15 | Grados que "subido" tiene que quedar lejos de "plano" |
-| `ARCHIVO_CALIBRACION` | `calibracion_sensores.json` | "Plano" y "subido" de los MPU6050, en la memoria del ESP32; cargar `main.py` no lo borra. Hasta el 29-11 se llamaba `calibracion.json` (`ARCHIVO_CALIBRACION_VIEJO`), igual que arriba |
+| `CALIBRAR_MS`, `PUNTOS_MAXIMO` | 3000, 20 | Al calibrar promedia 3 s de lecturas crudas; hasta 20 puntos en la tabla de corrección |
+| `ARCHIVO_CALIBRACION` | `calibracion_sensores.json` | "Plano", "subido" y la tabla (`puntos`) de los MPU6050, en la memoria del ESP32; cargar `main.py` no lo borra. Hasta el 29-11 se llamaba `calibracion.json` (`ARCHIVO_CALIBRACION_VIEJO`), igual que arriba |
 | `ACTIVO_BAJO` | `True` | Solo para los relés |
 | `PAUSA_CAMBIO_MS` | 300 | Pausa entre apagar una sección y volver a arrancarla o invertirla |
 | `LIMITE_SIN_ORDEN_MS` | 500 | Sin `M` en ese tiempo, la sección para sola |
@@ -127,11 +156,14 @@ Raspberry -> ESP32   M <seccion> 1    extender o subir; se repite cada 200 ms
                      S <seccion>      detener esa sección (el servidor no la usa)
                      X                detener todo
                      P                sigo aquí (cuando no hay movimiento)
-                     C <seccion> plano|subido   calibrar su MPU (solo con la sección quieta)
+                     C <seccion> plano|subido   calibrar su MPU (solo con la sección quieta; promedia 3 s)
+                     C <seccion> punto 30   punto de la tabla de corrección (esp32/calibrar_mpu.py)
+                     C <seccion> borrar     borrar la tabla de corrección
                      T altura centro|arriba|abajo|borrar   pasos de la altura (quieta y en automático)
                      A altura manual|auto   modo de la altura (manual = pedal)
 ESP32 -> Raspberry   E altura=detenido cabeza=extendiendo piernas=contrayendo final_piernas=no ang_piernas=12.5*XX
                      # finales de piernas: no | # sensor de piernas: 12.5 | # camilla lista | # altura desactivada: ... | # error: ...
+                     # piernas plano: plano guardado | # piernas punto: punto 29.43 -> 30.0 (4 en la tabla) | # piernas plano: cancelado, se movio
 ```
 
 - Responde `E` a toda línea con comprobación correcta, aunque la orden no sea válida. Las líneas con comprobación mala se ignoran (si era un `M`, la sección para sola a los 500 ms).
@@ -144,7 +176,9 @@ ESP32 -> Raspberry   E altura=detenido cabeza=extendiendo piernas=contrayendo fi
 
 - **Cálculo:** cada 100 ms lee la gravedad (x, y, z) y la suaviza. Con "plano" y "subido" guardados, el eje de la bisagra es su producto cruz, y el ángulo es el giro de la gravedad actual desde "plano" alrededor de ese eje: positivo hacia "subido". Así no importa cómo quedó montado el módulo (probado en simulación con 4 montajes, incluido uno torcido: error de 0.2° o menos).
 - **Línea `E`:** `ang_piernas=` el ángulo con un decimal, o `falla` (no responde), `sincal` (sin calibrar), `plano` (falta "subido") o `poco` ("subido" quedó a menos de 15° de "plano").
-- **`C piernas plano`** guarda la lectura actual como plano y borra "subido". **`C piernas subido`** la guarda como subido si está a 15° o más; si no, queda en `poco`. Con la sección en marcha, `C` se ignora.
+- **`C piernas plano`** promedia 3 s y guarda el promedio como plano; borra "subido" y la tabla. **`C piernas subido`** lo guarda como subido si está a 15° o más (si no, queda en `poco`) y borra la tabla. Al terminar avisa con una línea `#`. Si la sección arranca mientras promedia, se cancela. Con la sección en marcha, `C` se ignora.
+- **Tabla de corrección (29-11):** cada MPU trae de fábrica un desvío propio (hasta unos 0.05 a 0.1 g), que con solo plano y subido deja 1° a 3° de error a mitad del recorrido. `C piernas punto 30` promedia 3 s y guarda el par (ángulo medido, 30° reales del nivel del celular). El ángulo se corrige interpolando entre los puntos; fuera de la tabla, suma la corrección del punto de la orilla. Un punto a menos de 1° de otro lo reemplaza. En simulación, con un desvío de 0.05 g: sin tabla 1.4° de error, con 6 puntos menos de 0.3° (`prueba_firmware_cal.py`, 89 pruebas).
+- **`esp32/calibrar_mpu.py`:** guion para la PC, por USB y sin el servidor. Mueve la sección con el teclado (w/s o flechas), mide el ruido 60 s, guarda la base (plano abajo del todo, subido lo más alto), arma la tabla con lo que marca el celular y verifica en otros puntos. Dice si da para mostrar de 1 en 1 (error ≤ 1° y ruido < 0.3°) o de 5 en 5 (error ≤ 2.5°), y deja un CSV en `esp32/informes_calibracion/`. Tiene también un modo de órdenes sueltas (`python esp32/calibrar_mpu.py COM4 punto piernas 30`, ver `ayuda`) para calibrar guiado sin mover motores: la sección se mueve con los switches de los actuadores y se avisa en qué ángulo está. Antes de medir espera 2 s, porque el ángulo suavizado tarda unos 1.3 s en alcanzar al real tras parar. Probado de punta a punta contra el `main.py` real en la PC, con MPU y puerto serie simulados.
 - **Falla:** tras 3 lecturas fallidas dice `falla` y reintenta cada 1 s. Si el módulo vuelve dormido (lee 0, 0, 0), lo despierta. Un MPU que falla nunca detiene los motores.
 - **No los usa para parar:** el ángulo solo se informa. Parar en 45° o "Ir a" con motores es el paso siguiente.
 
@@ -290,6 +324,7 @@ Sin compilación: el servidor junta las plantillas y el navegador carga módulos
 | `piernas` | 0° a 45° | 1° | `continua`, `sinTope` |
 
 - `continua`: el motor corre mientras se mantiene el botón (`/api/mover`). Hoy todas las secciones son `continua`.
+- **`ANGULO_SENSOR` (29-11):** `paso` 1 o 5 (de cuánto en cuánto se muestra el ángulo del sensor) y `margen` 0.2: el número cambia solo si la lectura se aleja más de medio paso + 0.2° del que se muestra. Así no salta 29-30-29 con la camilla quieta (error en pantalla de 0.7° como máximo con paso 1).
 - **Con sensor calibrado** (`conSensor` en `estado.js`): el número es el ángulo real que llega en `telemetria`, también mientras se mueve; la página no estima. "Ir a" se deshabilita y "Plano 0°" salta esa sección, porque todavía no mueven motores. Cada tarjeta dice de dónde sale el ángulo: Estimado, Sensor, Sin calibrar, Falta subido, Calibrar de nuevo o Falla del sensor.
 - `sinTope`: la estimación nunca corta el movimiento ni deshabilita el botón al llegar al límite. El motor sigue hasta que se suelta o hasta el tope interno del actuador.
 - Tiempos: `CONSULTA_MS` 300, `FALLOS_PARA_CAIDA` 3, `MANTENER_MS` 400, `ESPERA_SOLICITUD` 30 y `ESPERA_RESPUESTA` 30. Plazos de las peticiones: 2.5 s para el estado, 8 s para login y registro, 5 s para lo demás.
@@ -419,12 +454,13 @@ Detener un rato: `sudo systemctl stop camilla-pagina camilla-red` (al reiniciar 
 - Elegido: **MPU6050 (GY-521)** debajo de la sección de piernas (cualquier parte que gire con ella), con su propio I2C (con la placa v2: SCL 21 y SDA 19). Mide contra la gravedad y no se gasta.
   - **Prueba del 26-11:** primer GY-521 en la mesa, desde la PC por COM4, con SCL 22 y SDA 21 (antes de la placa v2). Dio `[104]` y WHO_AM_I `0x68` (original), con 40 lecturas sin error que siguen la inclinación. La gravedad mide entre 15 200 y 16 100 (1 g = 16 384).
   - **Montaje:** parado, atornillado a un soporte impreso que cuelga de la sección de piernas (tubo negro que sube con los actuadores). Con X vertical, la bisagra queda paralela a Y o a Z según cómo se gire el soporte.
-  - **Calibración:** dos posiciones desde la página (plano y subido unos 30°), solo el perfil Desarrollador. El ESP32 calcula el eje de la bisagra y guarda la calibración en `calibracion_sensores.json` (hasta el 29-11, `calibracion.json`). Código en la rama `mpu-angulos` (sección 3), sin probar en la camilla.
+  - **Montaje confirmado el 29-11 (foto):** piernas y cabeza iguales, el módulo parado en su soporte con los pines hacia abajo, sobre el tubo que sube con la sección; cabeza del lado izquierdo. La gravedad gira en el plano X-Y del módulo (Z queda sobre el eje de la bisagra): es el mejor montaje, la sensibilidad es pareja en todo el recorrido. El 0° de piernas es abajo del todo (donde tocará el final de abajo); el de cabeza es la cabeza plana, alineada con el asiento (su final de abajo queda por debajo: ángulos negativos).
+  - **Calibración:** dos posiciones desde la página (plano abajo del todo y subido lo más alto), solo el perfil Desarrollador; para afinar a 1°, la tabla con `esp32/calibrar_mpu.py`. El ESP32 calcula el eje de la bisagra y guarda la calibración en `calibracion_sensores.json` (hasta el 29-11, `calibracion.json`). Código en la rama `mpu-angulos` (sección 3), sin probar en la camilla.
 - Si tiene que ir en la bisagra: **potenciómetro RV09** (9 mm) con su eje en un tapón impreso dentro del tubo y el cuerpo fijo al asiento. Dura unos 10 000 a 15 000 ciclos; uno de plástico conductivo (Bourns 3382 o similar) dura mucho más. Va a 34, 36 o 39.
 
 **Definitivo (aprobado):** un MD-BTS7960 (43 A, 5.5 a 25 V) por sección, con los dos actuadores en paralelo.
 
-- Fusible retardado, uno por módulo, en B+, de vidrio de 6 × 30 mm, con portafusible en línea de 15 A o más. Si se funde, paran los dos actuadores juntos.
+- Fusible retardado, uno por módulo, en B+. Si se funde, paran los dos actuadores juntos. Desde el 29-11 van en la placa de fusibles (abajo), de vidrio de 5 × 20 mm (antes se pensó en 6 × 30 mm con portafusible en línea).
   - **Cabeza: 7 A.** Se planeó 7.5 A, pero solo se consiguió de 7 A (26-11). Sirve porque los 2 actuadores piden como máximo 6 A. Comprobar que sea retardado (marca T). Si es rápido y se funde al arrancar sin nada trabado, cambiarlo por uno retardado.
   - **Piernas: 10 A.** No usar 7 A: los 2 actuadores piden unos 8 A.
 - Cable de 14 AWG para B+ y B−, y de 16 AWG a los actuadores.
@@ -444,6 +480,8 @@ Detener un rato: `sudo systemctl stop camilla-pagina camilla-red` (al reiniciar 
 | No usar | 6 a 11 (memoria). Evitar 0, 12 y 15, que son de arranque. El 5 también lo es, pero en el I2C de cabeza no molesta. |
 
 **Fusibles conseguidos (26-11):** 7 A (cabeza), 10 A (piernas) y 3 A (J4 de la placa), de vidrio.
+
+**Placa de fusibles (29-11, versión 2, sin fresar):** una cara, 82 × 52 mm, archivos en `Escritorio/placa-fusibles` (PDF láser invertido y en espejo, plantilla 1:1, SVG/DXF para fresar, generador `placa_fusibles.py` y `LEEME.txt`). Solo pasa el + (V+): tres caminos separados, cada uno desde su propio borne V+ de la fuente: J1 (bornera de 3) → F1 cabeza 7 A / F2 piernas 10 A / F3 DRV8825 3 A → J2 (bornera de 3). Los GND van directo de cada V− de la fuente a su equipo, sin pasar por la placa. Pistas de 6 mm (piernas, en el medio y recta), 5 mm (cabeza) y 3 mm (DRV8825), canales de 1 mm; el cobre que sobra queda suelto. Es simétrica de izquierda a derecha (el espejo no la cambia). Borneras de barrera (paso supuesto 8.25 mm) y portafusibles 5 × 20 con tapa (22.5 mm entre pines, supuesto): comprobar con la plantilla antes de fresar. Revisada con el generador y aparte sobre el PDF hecho imagen (6 pistas separadas, sin cortos). La versión 1 (una entrada con tronco común y los GND por la placa) quedó en `version-anterior-tronco-comun`.
 
 **Lista de compra pendiente:** 2 portafusibles en línea de 15 A o más, más uno para el fusible de J4, 2 resistencias de 10 kΩ, 2 BTS7960, cable de 14 y 16 AWG, y para los MPU cable Cat5e multifilar de cobre (uno por MPU), 2 tiras macho de 4 y termoencogible. De la tienda **no sirven**: TVS de 3.3, 5, 9 o 12 V (conducen a 12 V y queman el fusible), SMBJ170CA y 1.5KE200CA (no actúan), SM12C (es para datos), ni un 1N4007 entre los cables del actuador (hace corto al invertir).
 

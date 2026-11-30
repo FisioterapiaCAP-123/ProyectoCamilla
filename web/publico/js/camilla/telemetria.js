@@ -1,4 +1,5 @@
 /* Lecturas que llegan de la camilla y su API publica en window.camilla. */
+import { ANGULO_SENSOR } from '../config.js';
 import { panel } from '../estado.js';
 import { pintar } from '../ui/pintado.js';
 import { activarParo, irA } from './movimiento.js';
@@ -7,10 +8,12 @@ import { activarParo, irA } from './movimiento.js';
    con sensor calibrado; las demas siguen con la estimacion de la pagina. Se muestra el valor
    real aunque salga del rango (por ejemplo -1 en piernas): el riel lo recorta al dibujar. */
 export function aplicarAngulos(lectura) {
+  const { paso, margen } = ANGULO_SENSOR;
   let cambio = false;
   ['cabeza', 'piernas'].forEach((s) => {
     if (typeof lectura[s] !== 'number') return;
-    const valor = Math.round(lectura[s]);
+    if (Math.abs(lectura[s] - panel.valor[s]) <= paso / 2 + margen) return;   // sin saltos
+    const valor = Math.round(lectura[s] / paso) * paso + 0;   // + 0: sin -0
     if (valor !== panel.valor[s]) {
       panel.valor[s] = valor;
       cambio = true;

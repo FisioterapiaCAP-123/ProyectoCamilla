@@ -20,6 +20,10 @@ export const RITMO = {
   automatico:        90   // ms entre paso y paso al usar "Ir a" o "Plano"
 };
 
+/* Angulo del sensor en pantalla. paso: 1 o 5 grados. margen: grados de mas antes de
+   cambiar el numero, para que no salte (29-30-29) con la camilla quieta. */
+export const ANGULO_SENSOR = { paso: 1, margen: 0.2 };
+
 export const SECCIONES = ['altura', 'cabeza', 'piernas'];
 export const SECCIONES_NUMERICAS = SECCIONES.filter((s) => CONFIG[s].numerica);
 
