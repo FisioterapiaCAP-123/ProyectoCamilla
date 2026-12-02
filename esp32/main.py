@@ -49,7 +49,7 @@ placa), cabeza SCL 5 y SDA 18 (J8). Los dos con AD0 a GND (direccion 0x68). Cada
 tiene su frecuencia, y si un cable falla el otro sensor sigue leyendo. Se calibra desde la pagina con la seccion quieta: primero "plano"
 (0 grados: abajo del todo) y despues "subido" (lo mas alto). Con esas dos lecturas el ESP32
 sabe alrededor de que eje gira la seccion, asi que no importa como quedo montado el modulo.
-Para afinar a 1 grado: tabla de correccion con esp32/calibrar_mpu.py y el nivel del celular.
+Tabla de correccion de 5 en 5 (con el nivel del celular): desde la pagina o con esp32/calibrar_mpu.py.
 La calibracion queda en calibracion_sensores.json, en la memoria del ESP32.
 
 Ordenes que recibe, una por linea, terminadas en *XX (comprobacion en hexadecimal):
@@ -58,6 +58,9 @@ Ordenes que recibe, una por linea, terminadas en *XX (comprobacion en hexadecima
                        Tambien se repite cada 200 ms
     S piernas          detener esa seccion
     X                  detener todo
+    Z 1                PARO de la app: detiene todo y no obedece M hasta Z 0 (solo M altura 0,
+                       para que el anillo suelte el boton de la camilla). La Raspberry lo repite
+                       si la linea E no coincide (por ejemplo, tras un reinicio del ESP32)
     P                  la Raspberry sigue conectada
     C piernas plano    calibrar el MPU de esa seccion (plano o subido), con la seccion quieta:
                        promedia CALIBRAR_MS y avisa con "# piernas plano: ..."
@@ -76,6 +79,7 @@ A cada orden valida responde con el estado de todas las secciones:
     rango_piernas: del punto mas bajo al mas alto de la tabla de correccion ("0:89"); solo con tabla
     puntos_piernas: cuantos puntos tiene esa tabla
     topes_altura: abajo:arriba en pasos ("-" si falta uno) o no
+    paro: si o no (PARO de la app, orden Z)
 
 Seguridad:
     - Una seccion se detiene sola si pasan LIMITE_SIN_ORDEN_MS sin recibir su M.
@@ -162,6 +166,7 @@ NOMBRE_FINAL = {"": "no", "a": "arriba", "b": "abajo", "ab": "falla"}   # "ab": 
 led = Pin(2, Pin.OUT, value=0)
 perro = None
 ultima_valida = time.ticks_ms()     # cuando llego la ultima linea valida de la Raspberry
+paro = False                        # PARO de la app (orden Z): no se obedece ningun M de movimiento
 
 
 def poner_rele(rele, encendido):
@@ -752,12 +757,19 @@ def responder():
     partes += ["puntos_%s=%d" % (nombre, len(SENSORES[nombre].puntos)) for nombre in sorted(SENSORES)]
     if ALTURA is not None:
         partes += texto_altura()
+    partes.append("paro=" + ("si" if paro else "no"))
     texto = "E " + " ".join(partes)
     print(texto + "*" + comprobacion(texto))
 
 
+def mover_seccion(nombre, direccion, ahora):
+    if nombre == "altura" and ALTURA is not None:
+        ALTURA.objetivo = None      # el boton manda: deja de volver sola al centro
+    SECCIONES[nombre].mover(DIRECCIONES[direccion], ahora)
+
+
 def procesar(linea, ahora):
-    global perro, ultima_valida
+    global perro, ultima_valida, paro
     separador = linea.rfind("*")
     if separador < 0:
         return
@@ -772,15 +784,20 @@ def procesar(linea, ahora):
     partes = texto.split(" ")
     orden = partes[0]
     if orden == "M" and len(partes) == 3 and partes[1] in SECCIONES and partes[2] in DIRECCIONES:
-        if partes[1] == "altura" and ALTURA is not None:
-            ALTURA.objetivo = None      # el boton manda: deja de volver sola al centro
-        SECCIONES[partes[1]].mover(DIRECCIONES[partes[2]], ahora)
+        if paro:
+            pass    # con el PARO no se mueve nada (la altura al centro si: M altura 0)
+        else:
+            mover_seccion(partes[1], partes[2], ahora)
     elif orden == "M" and len(partes) == 3 and partes[1] == "altura" and partes[2] == "0":
         volver_al_centro(ahora)
     elif orden == "S" and len(partes) == 2 and partes[1] in SECCIONES:
         SECCIONES[partes[1]].detener()
     elif orden == "X" and len(partes) == 1:
         detener_todo()
+    elif orden == "Z" and len(partes) == 2 and partes[1] in ("0", "1"):
+        paro = partes[1] == "1"
+        if paro:
+            detener_todo()
     elif orden == "C" and len(partes) == 3 and partes[1] in SENSORES and partes[2] in ("plano", "subido", "borrar"):
         calibrar(partes[1], partes[2], None, ahora)
     elif orden == "C" and len(partes) == 4 and partes[1] in SENSORES and partes[2] == "punto":

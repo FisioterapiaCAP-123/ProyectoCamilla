@@ -403,6 +403,7 @@ class Camilla:
         if activo != self.paro:
             anotar(f"PARO DE EMERGENCIA {'ACTIVADO' if activo else 'liberado'} por {quien}")
         self.paro = activo
+        self.hardware.poner_paro(activo)  # el ESP32 tambien lo guarda (orden Z)
         if activo:
             self.parar_motores("paro de emergencia")
         return True, None

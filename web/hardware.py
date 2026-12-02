@@ -98,6 +98,9 @@ class Simulador:
         self.avanzar()
         self.marcha = None
 
+    def poner_paro(self, activo):
+        pass  # el servidor ya bloquea el movimiento
+
     def calibrar(self, seccion, posicion):
         """plano, subido, borrar o "punto 30", como el ESP32 (sin esperar los 3 s)."""
         self.avanzar()
@@ -249,7 +252,9 @@ def leer_respuesta(linea):
             sensor["puntos"] = int(campos.get("puntos_" + seccion, 0))
         except ValueError:
             sensor["puntos"] = 0
-    return {"secciones": secciones, "sensores": sensores, "rangos": rangos, "altura": leer_altura(campos)}
+    paro = {"si": True, "no": False}.get(campos.get("paro"))  # None: main.py viejo, sin orden Z
+    return {"secciones": secciones, "sensores": sensores, "rangos": rangos, "altura": leer_altura(campos),
+            "paro": paro}
 
 
 def leer_aviso(linea):
@@ -311,6 +316,8 @@ class Esp32Serial:
         self.sensores = {}  # lo ultimo que dijo el ESP32 de cada sensor de angulo
         self.rangos = Rangos(ARCHIVO_RANGOS, anotar)
         self.calibracion = {}  # ultimo aviso del ESP32 al calibrar cada sensor: {"n", "texto"}
+        self.paro = False  # PARO de la app: el ESP32 tambien lo guarda (orden Z) y no obedece M
+        self.paro_esp = None  # lo que dice la linea E (None: aun no se sabe o main.py viejo)
         self.avisado_sensor = {}  # ultimo estado de cada sensor anotado en el registro
         self.altura = None  # pasos, centro, topes y modo de la altura, si el ESP32 los informa
         self.avisado_altura = None  # lo ultimo anotado de la altura (sin los pasos, que cambian todo el tiempo)
@@ -349,8 +356,15 @@ class Esp32Serial:
 
     def depuracion(self):
         visto = self.visto
-        return {"puerto": self.puerto, "ultima_orden": self.ultima_orden, "ultima_respuesta": self.ultima_respuesta,
+        return {"puerto": self.puerto, "paro_esp32": self.paro_esp,
+                "ultima_orden": self.ultima_orden, "ultima_respuesta": self.ultima_respuesta,
                 "hace_ms": None if visto is None else int((time.monotonic() - visto) * 1000)}
+
+    def poner_paro(self, activo):
+        """El PARO de la app tambien queda en el ESP32: con el no obedece ningun M (salvo M altura 0)."""
+        with self.bloqueo:
+            self.paro = activo
+        self.despertar.set()
 
     def calibrar(self, seccion, posicion):
         with self.bloqueo:
@@ -427,6 +441,8 @@ class Esp32Serial:
             if self.pendiente_parar:
                 self.pendiente_parar = False
                 return con_comprobacion("X")
+            if self.paro_esp is not None and self.paro_esp != self.paro:  # tambien tras reiniciarse el ESP32
+                return con_comprobacion("Z 1" if self.paro else "Z 0")
             if self.calibraciones:
                 seccion, posicion = self.calibraciones.pop(0)
                 return con_comprobacion(f"C {seccion} {posicion}")
@@ -468,6 +484,7 @@ class Esp32Serial:
                     self.sensores = respuesta["sensores"]
                     self.altura = respuesta["altura"]
                     self.rangos.recibir(respuesta["rangos"])
+                    self.paro_esp = respuesta["paro"]
                     self.ultima_respuesta = linea.decode("ascii", "replace").strip()
                     self.visto = time.monotonic()
                     limite = self.visto + SILENCIO_REABRIR

@@ -157,6 +157,9 @@ Raspberry -> ESP32   M <seccion> 1    extender o subir; se repite cada 200 ms
                      M <seccion> -1   retraer o bajar
                      S <seccion>      detener esa sección (el servidor no la usa)
                      X                detener todo
+                     Z 1 | Z 0        PARO de la app (01-12): el ESP32 detiene todo y no obedece M hasta Z 0,
+                                      salvo M altura 0 (el anillo suelta el boton). La linea E dice paro=si|no;
+                                      hardware.py reenvia Z si no coincide (por ejemplo, tras reiniciarse el ESP32)
                      P                sigo aquí (cuando no hay movimiento)
                      C <seccion> plano|subido   calibrar su MPU (solo con la sección quieta; promedia 3 s)
                      C <seccion> punto 30   punto de la tabla de corrección (esp32/calibrar_mpu.py)
