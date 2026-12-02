@@ -250,7 +250,7 @@ def paso_ruido(esp, seccion, informe, ruido):
     rango = max(lista) - min(lista)
     print("  promedio %.2f°  desviacion %.2f°  de %.1f a %.1f (rango %.1f°)  %d lecturas"
           % (statistics.mean(lista), desv, min(lista), max(lista), rango, len(lista)))
-    print("  " + ("Bien para 1 en 1." if desv < 0.3 else "Mucho ruido: revisar que el sensor no se mueva."))
+    print("  " + ("Bien." if desv < 0.3 else "Mucho ruido: revisar que el sensor no se mueva."))
     ruido[seccion] = max(ruido.get(seccion, 0), desv)
     informe.fila(seccion, "ruido", sensor=statistics.mean(lista), desv=desv, n=len(lista), nota="rango %.1f" % rango)
 
@@ -258,8 +258,9 @@ def paso_ruido(esp, seccion, informe, ruido):
 CERO = {"piernas": "abajo del todo", "cabeza": "plana, alineada con el asiento"}
 CELULAR_CERO = {"piernas": "Con la seccion abajo del todo, pon el nivel del celular en cero (boton calibrar o cero de la app).",
                 "cabeza": "Pon el celular sobre el asiento y ponlo en cero ahi (boton calibrar o cero de la app); despues pegalo en la cabeza."}
-SUGERIDO = {"piernas": "0, 10, 20, 30... hasta lo mas alto",
-            "cabeza": "de lo mas bajo a lo mas alto: -20, -10, 0, 10, 20..."}
+# De 5 en 5, siempre subiendo (la pagina muestra el angulo de 5 en 5)
+SUGERIDO = {"piernas": "0, 5, 10, 15... hasta lo mas alto, siempre subiendo",
+            "cabeza": "de lo mas bajo a lo mas alto: -20, -15, -10, -5, 0, 5..., siempre subiendo"}
 
 
 def paso_base(esp, seccion, informe):
@@ -303,7 +304,7 @@ def paso_tabla(esp, seccion, informe):
 
 
 def paso_verificar(esp, seccion, informe, ruido):
-    print("\nVERIFICAR: lleva la seccion a puntos distintos a los de la tabla (5, 15, 25...).")
+    print("\nVERIFICAR: lleva la seccion a puntos entre los de la tabla (12, 37, 62...), subiendo y bajando.")
     print("  Enter vacio en el celular = terminar.")
     filas = []
     while True:
@@ -326,10 +327,10 @@ def paso_verificar(esp, seccion, informe, ruido):
     peor = max(abs(e) for _, _, e in filas)
     desv = ruido.get(seccion)
     print("\n  %d puntos. Error maximo %.2f°. Ruido %s." % (len(filas), peor, "sin medir" if desv is None else "%.2f°" % desv))
-    if peor <= 1 and (desv is None or desv < 0.3):
-        veredicto = "1 en 1: dejar ANGULO_SENSOR paso 1 en web/publico/js/config.js"
+    if peor <= 2.5 and (desv is None or desv < 0.3):
+        veredicto = "bien para 5 en 5 (ANGULO_SENSOR paso 5 en web/publico/js/config.js)"
     elif peor <= 2.5:
-        veredicto = "5 en 5: cambiar ANGULO_SENSOR a paso 5 en web/publico/js/config.js (o agregar puntos a la tabla y verificar otra vez)"
+        veredicto = "error bien, pero mucho ruido: revisar que el sensor no se mueva"
     else:
         veredicto = "revisar el montaje (sensor flojo, tornillos) y repetir base y tabla"
     print("  Resultado: " + veredicto)

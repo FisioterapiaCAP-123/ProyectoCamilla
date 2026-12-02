@@ -10,6 +10,8 @@
 
 **Meta:** que el ángulo de piernas y cabeza se muestre de 1 en 1 grado; si no se logra, de 5 en 5.
 
+**Decidido el 01-12: de 5 en 5** (margen de error). El 30-11 se vio que subiendo cuadra (< 0.7°) pero bajando hay holgura tubo/sección y el sensor se corría en su soporte (se fijó). Tabla de 5 en 5 y **siempre subiendo**. `ANGULO_SENSOR.paso = 5`; el dibujo va suave (0.6 s) hasta el mismo número que la tarjeta (`ui/dibujo.js`). Ahora también se calibra desde la página (perfil Desarrollador): ver sección 3, "Sensores de ángulo".
+
 **Cómo (acordado el 29-11):** el usuario mueve cada sección con los switches de los actuadores (puede que la placa no esté lista) y dice en el chat "estamos en 10", "ahora en 20"… según el nivel del celular. Claude no mueve motores: solo lee el sensor y guarda, con órdenes sueltas de `esp32/calibrar_mpu.py`.
 
 **Antes de empezar:**
@@ -179,6 +181,8 @@ ESP32 -> Raspberry   E altura=detenido cabeza=extendiendo piernas=contrayendo fi
 - **`C piernas plano`** promedia 3 s y guarda el promedio como plano; borra "subido" y la tabla. **`C piernas subido`** lo guarda como subido si está a 15° o más (si no, queda en `poco`) y borra la tabla. Al terminar avisa con una línea `#`. Si la sección arranca mientras promedia, se cancela. Con la sección en marcha, `C` se ignora.
 - **Tabla de corrección (29-11):** cada MPU trae de fábrica un desvío propio (hasta unos 0.05 a 0.1 g), que con solo plano y subido deja 1° a 3° de error a mitad del recorrido. `C piernas punto 30` promedia 3 s y guarda el par (ángulo medido, 30° reales del nivel del celular). El ángulo se corrige interpolando entre los puntos; fuera de la tabla, suma la corrección del punto de la orilla. Un punto a menos de 1° de otro lo reemplaza. En simulación, con un desvío de 0.05 g: sin tabla 1.4° de error, con 6 puntos menos de 0.3° (`prueba_firmware_cal.py`, 89 pruebas).
 - **`esp32/calibrar_mpu.py`:** guion para la PC, por USB y sin el servidor. Mueve la sección con el teclado (w/s o flechas), mide el ruido 60 s, guarda la base (plano abajo del todo, subido lo más alto), arma la tabla con lo que marca el celular y verifica en otros puntos. Dice si da para mostrar de 1 en 1 (error ≤ 1° y ruido < 0.3°) o de 5 en 5 (error ≤ 2.5°), y deja un CSV en `esp32/informes_calibracion/`. Tiene también un modo de órdenes sueltas (`python esp32/calibrar_mpu.py COM4 punto piernas 30`, ver `ayuda`) para calibrar guiado sin mover motores: la sección se mueve con los switches de los actuadores y se avisa en qué ángulo está. Antes de medir espera 2 s, porque el ángulo suavizado tarda unos 1.3 s en alcanzar al real tras parar. Probado de punta a punta contra el `main.py` real en la PC, con MPU y puerto serie simulados.
+- **Rango calibrado (01-12):** la línea `E` trae `rango_piernas=0:89` (del punto real más bajo al más alto de la tabla, con 2 puntos o más) y `puntos_piernas=N`. `hardware.py` (`Rangos`) guarda la copia en `web/rangos_sensores.json` (en `.gitignore`) y la da en `/api/estado` → `hardware.rangos` aunque el ESP32 no esté conectado. La página (`recibirRangos` en `recepcion.js`) usa ese rango como mínimo y máximo de la sección (barra, rótulos, "Ir a") para todos los roles; sin tabla, los de `CONFIG`. `PUNTOS_MAXIMO` = 30.
+- **Calibrar desde la página (01-12):** panel Calibrar (solo `dev`): plano, subido, "El celular marca ___° → Guardar punto" (manda `C sec punto N`; el campo pasa al siguiente de 5 en 5) y "Borrar tabla" (dos toques). `/api/calibrar {seccion, posicion: plano|subido|punto|borrar, angulo}`: punto exige sensor `ok` y ángulo entre −90 y 90. Los avisos `# piernas punto: ...` del ESP32 llegan en `hardware.calibracion {piernas: {n, texto}}` y se muestran en el panel. El guion USB (`calibrar_mpu.py`) sigue sirviendo igual; los dos escriben la misma tabla.
 - **Falla:** tras 3 lecturas fallidas dice `falla` y reintenta cada 1 s. Si el módulo vuelve dormido (lee 0, 0, 0), lo despierta. Un MPU que falla nunca detiene los motores.
 - **No los usa para parar:** el ángulo solo se informa. Parar en 45° o "Ir a" con motores es el paso siguiente.
 
@@ -265,10 +269,10 @@ ESP32 -> Raspberry   E altura=detenido cabeza=extendiendo piernas=contrayendo fi
     - **Intentos:** con 5 fallos hay espera de 60 s, que se duplica en cada tanda hasta 1 h. Cuenta por equipo (`camilla.intentos_pin`), así recargar no da intentos nuevos.
     - **Qué ve la página:** `/api/estado` trae `registros: {pin, abierto, pide_clave}`, o `null` si el equipo no usa PIN.
   - **Lo que no cambia:** el hombre muerto, el paro y `TIEMPO_LIBERAR`.
-- **Hora (`web/reloj.py`):** la Pi no tiene internet ni pila de reloj y arranca con la hora en que se apagó.
+- **Hora (`web/reloj.py`):** la Pi no tiene internet en la red Camilla. Desde el 30-11 tiene reloj DS3231 (sección 12): guarda la hora apagada. Antes arrancaba con la hora en que se apagó, y el desfase sigue como respaldo.
   - Login, registro y reanudar mandan `hora: Date.now()`. Si la diferencia pasa de 2 min, el servidor guarda un desfase (se descartan horas anteriores a 2026).
   - Todo lo que guarda fecha usa `reloj`: `basedatos.ahora()`, la edad y la fecha del Excel, las llaves y `anotar()`.
-  - No cambia la hora del sistema, porque la página corre sin root. Las horas propias de `journalctl` siguen siendo las de la Pi. Para eso haría falta un RTC (DS3231).
+  - No cambia la hora del sistema, porque la página corre sin root. Con el DS3231, la hora del sistema (y la de `journalctl`) ya sale bien.
   - **Configuración de la tablet (Android):** dejarla cargando y activar "Pantalla activa mientras carga" en Opciones de desarrollador. En la red Camilla elegir "Mantener conexión" aunque no tenga internet. Quitar la optimización de batería a Chrome y fijar la app.
 - **Ficha en PDF:** no pasa por el servidor. El botón "Descargar" de la ficha copia la ficha a `#hojaImpresion` y llama a `window.print()`. Con `body.imprimiendo`, la regla `@media print` de `admin.css` deja solo esa hoja. Al terminar (`afterprint`, o al cerrar la ficha) se vacía.
 - JSON de más de 4096 bytes (64 KB en `/api/pacientes/excel`) o que no sea un objeto: 400. Sin sesión: 401. Sin rol de administrador: 403.
@@ -511,7 +515,7 @@ Detener un rato: `sudo systemctl stop camilla-pagina camilla-red` (al reiniciar 
 - HTTP sin cifrar, con datos de salud. El servidor escucha en todas las interfaces: también responde por cable o por otro WiFi si la Raspberry está conectada.
 - Sin límite de intentos por IP (solo la espera de 1 s).
 - Rechaza nombres como `José`, `Peña` o `Ana Lopez`, y contraseñas con símbolos.
-- La Pi no tiene reloj propio ni NTP en la red Camilla: las fechas pueden salir mal.
+- Sin NTP en la red Camilla: la hora depende del DS3231 (instalado el 30-11). Si se gasta su pila, vuelve el problema de las fechas.
 - Cargar la página hace 49 peticiones. En la Pi no se ha medido.
 - `GUIA.md` e `INTEGRACION.md` no incluyen `esp32/`, `hardware.py`, `--simulador`, `n`, `hardware` en `/api/estado`, `python3-serial`, la reapertura del puerto ni el stepper, siguen nombrando `SIMULACION` (ya no existe) y dicen "Un toque = 1°" y que no hay ESP32. Tampoco la tablet, el PIN, las descargas, el portal ni los finales de piernas.
 - El manual técnico y el de usuario (rama `manuales` y sus guías publicadas) describen dos AS5600 y finales de carrera en la altura: ya no corresponde.
@@ -557,7 +561,7 @@ Detener un rato: `sudo systemctl stop camilla-pagina camilla-red` (al reiniciar 
 - Altura con carga: mantener Subir 5 s y medir los mm. Si zumba, se atora o baja solo, bajar `PASOS_VELOCIDAD` (hoy 500).
 - Calibrar la estimación de Cabeza y Piernas cuando estén montadas.
 - Contar los errores USB con motores, en la red Camilla.
-- Proteger `camilla.db` contra cortes (la Raspberry arranca desde una memoria USB): copias o UPS. Reloj DS3231.
+- Proteger `camilla.db` contra cortes (la Raspberry arranca desde una memoria USB): copias o UPS.
 
 ## 11. Comandos
 
@@ -658,6 +662,7 @@ Si `/dev/ttyUSB0` aparece y desaparece: `sudo apt remove -y brltty`. No copiar l
 - El registro del sistema no es persistente: reiniciar borra la evidencia, incluido `vcgencmd get_throttled`.
 - `Connection closed by ... port 22` suele significar que la Raspberry se está reiniciando.
 - El USB-C de la Pi 4 es solo de alimentación.
+- **Reloj DS3231 (30-11):** módulo "for Pi" enchufado en los pines 1, 3, 5, 7 y 9 (3.3V, SDA, SCL, GPIO4 sin usar, GND). I2C activado, `dtoverlay=i2c-rtc,ds3231` en `/boot/firmware/config.txt`; `i2cdetect -y 1` muestra `UU` en 0x68. `fake-hwclock` no estaba instalado y `/lib/udev/hwclock-set` no existe en esta versión: no hizo falta tocarlo. El módulo guarda UTC (`RTC in local TZ: no`) y el sistema muestra America/Guatemala; el kernel lo mantiene al día solo mientras hay NTP. `hwclock` no viene instalado (`util-linux-extra`) y no hace falta: revisar con `timedatectl`. Falta la prueba de arrancar sin red.
 
 ## 13. Decisiones y propuestas
 
@@ -679,7 +684,7 @@ Si `/dev/ttyUSB0` aparece y desaparece: `sudo apt remove -y brltty`. No copiar l
 
 **Propuesta del paro (sin aprobar):** el botón rojo solo activa; liberar va aparte, con confirmación y con sesión; `POST /api/paro` sin `activo` booleano responde 400; el paro se guarda en SQLite para que sobreviva a un reinicio.
 
-**Otras propuestas (sin aprobar):** `wlan0` fijo, watchdog de la Pi, copias de `camilla.db` o UPS, reloj DS3231, dos administradores y una hoja junto a la camilla con cómo reiniciar. Más adelante, R_IS y L_IS del BTS7960 podrían detectar un atasco, con divisor a 3.3 V.
+**Otras propuestas (sin aprobar):** `wlan0` fijo, watchdog de la Pi, copias de `camilla.db` o UPS, dos administradores y una hoja junto a la camilla con cómo reiniciar. Más adelante, R_IS y L_IS del BTS7960 podrían detectar un atasco, con divisor a 3.3 V.
 
 **FastAPI y WebSocket (12-11):** no son alternativas: FastAPI es el framework y WebSocket la forma de comunicación. Si se mejora, empezar por WebSocket solo para avisos (estado, paro y pedidos de control) con `aiohttp` (`apt install python3-aiohttp`) en el mismo puerto, y mantener `POST /api/paro` como segunda vía. El hombre muerto igual necesita su latido. FastAPI, solo si el proyecto crece.
 
@@ -696,6 +701,7 @@ Privadas de la cuenta del usuario. Algunas muestran planes viejos (por ejemplo, 
 - Montaje del AS5600 (supone un perno con tuerca; la bisagra real es un tubo, así que no aplica): https://claude.ai/artifact/DwFKWLFjFtK2hQHj96AAH7
 - Puente H de las piernas (BTS7960 con 2 actuadores): https://claude.ai/artifact/1vXRyzqTNfADsvsiMQrvpW
 - Placa propia del ESP32, versión 2 (mapa de la placa, fuente de 12 V con simulador de corriente, guía de conexión paso a paso y cable de red a los MPU con cada color a su pin): https://claude.ai/artifact/6wx6oaaJUZ4oKGFcfhMcZv
+- Reloj DS3231 en la Raspberry Pi 4 (dónde se enchufa y pasos; el paso 6 de `hwclock-set` no aplica en esta versión): https://claude.ai/artifact/GVWpTuxYradQEmHo8pTebD
 - Imagen de los pines de la placa v2: `placa-camilla/cambios-pines.png`, en el escritorio del usuario.
 
 ## 15. Para la próxima Claude

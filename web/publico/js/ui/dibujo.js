@@ -28,11 +28,12 @@ function trazarArco(cx, cy, r, a0, a1) {
   return `M ${p0[0].toFixed(2)} ${p0[1].toFixed(2)} A ${r} ${r} 0 0 ${a1 > a0 ? 1 : 0} ${p1[0].toFixed(2)} ${p1[1].toFixed(2)}`;
 }
 
-function pintarArco(seccion, grados, aBase, sentido) {
+/* grados: lo dibujado (puede ir a mitad de camino); texto: el numero de la tarjeta */
+function pintarArco(seccion, grados, texto, aBase, sentido) {
   const p = PIVOTE[seccion];
   const arco = el.arco[seccion];
   const etiqueta = el.etiqueta[seccion];
-  if (grados === 0) {
+  if (Math.abs(grados) < 0.5) {
     arco.setAttribute('d', '');
     etiqueta.textContent = '';
     return;
@@ -41,7 +42,38 @@ function pintarArco(seccion, grados, aBase, sentido) {
   const medio = polar(p.x, p.y, R_ETIQUETA, aBase + sentido * grados / 2);
   etiqueta.setAttribute('x', medio[0].toFixed(1));
   etiqueta.setAttribute('y', medio[1].toFixed(1));
-  etiqueta.textContent = conSigno(grados) + '°';
+  etiqueta.textContent = conSigno(texto) + '°';
+}
+
+/* Cabeza y piernas: el dibujo va suave hasta el numero de la tarjeta (con sensor cambia de 5 en 5) */
+const ANIMAR_MS = 600;
+const dibujado = { cabeza: null, piernas: null };
+const tramo = { cabeza: null, piernas: null };   // {desde, hasta, inicio}
+let cuadro = 0;
+
+function seguirAngulos() {
+  const ahora = performance.now();
+  ['cabeza', 'piernas'].forEach((s) => {
+    const objetivo = panel.valor[s];
+    const t = tramo[s];
+    if (dibujado[s] === null || sinAnimacion.matches || Math.abs(objetivo - dibujado[s]) < 2) {
+      dibujado[s] = objetivo;        // primer dibujo o paso chico (estimacion de 1 en 1)
+      tramo[s] = null;
+    } else if (!t || t.hasta !== objetivo) {
+      tramo[s] = { desde: dibujado[s], hasta: objetivo, inicio: ahora };
+    }
+    if (tramo[s]) {
+      const k = Math.min(1, (ahora - tramo[s].inicio) / ANIMAR_MS);
+      const suave = k * (2 - k);     // frena al llegar
+      dibujado[s] = tramo[s].desde + (tramo[s].hasta - tramo[s].desde) * suave;
+      if (k === 1) tramo[s] = null;
+    }
+  });
+  el.segmento.cabeza.setAttribute('transform',  `rotate(${dibujado.cabeza} ${PIVOTE.cabeza.x} ${PIVOTE.cabeza.y})`);
+  el.segmento.piernas.setAttribute('transform', `rotate(${-dibujado.piernas} ${PIVOTE.piernas.x} ${PIVOTE.piernas.y})`);
+  pintarArco('cabeza',  dibujado.cabeza,  panel.valor.cabeza,  180,  1);
+  pintarArco('piernas', dibujado.piernas, panel.valor.piernas,   0, -1);
+  cuadro = (tramo.cabeza || tramo.piernas) ? requestAnimationFrame(seguirAngulos) : 0;
 }
 
 /* Elevador: animacion en ciclo mientras se mantiene Subir o Bajar (camilla.css) */
@@ -75,13 +107,8 @@ function pintarElevador() {
 }
 
 export function pintarDibujo() {
-  const { valor } = panel;
-  el.segmento.cabeza.setAttribute('transform',  `rotate(${valor.cabeza} ${PIVOTE.cabeza.x} ${PIVOTE.cabeza.y})`);
-  el.segmento.piernas.setAttribute('transform', `rotate(${-valor.piernas} ${PIVOTE.piernas.x} ${PIVOTE.piernas.y})`);
   el.segmento.cabeza.classList.toggle('activo',  estaMoviendo('cabeza'));
   el.segmento.piernas.classList.toggle('activo', estaMoviendo('piernas'));
-
-  pintarArco('cabeza',  valor.cabeza,  180,  1);
-  pintarArco('piernas', valor.piernas,   0, -1);
+  if (!cuadro) seguirAngulos();     // si ya anima, el cuadro siguiente toma el numero nuevo
   pintarElevador();
 }

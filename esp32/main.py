@@ -73,6 +73,8 @@ A cada orden valida responde con el estado de todas las secciones:
     final_piernas: no, arriba, abajo o falla (los dos tocados: revisar cables)
     ang_piernas: el angulo en grados, o falla (el MPU no responde), sincal (sin
         calibrar), plano (falta "subido") o poco ("subido" quedo muy cerca de "plano")
+    rango_piernas: del punto mas bajo al mas alto de la tabla de correccion ("0:89"); solo con tabla
+    puntos_piernas: cuantos puntos tiene esa tabla
     topes_altura: abajo:arriba en pasos ("-" si falta uno) o no
 
 Seguridad:
@@ -139,7 +141,7 @@ MPU_CADA_MS = 100           # MPU6050: cada cuanto se lee cada modulo
 MPU_SUAVIZADO = 0.3         # MPU6050: cuanto pesa cada lectura nueva (0 a 1; menos = mas suave y mas lento)
 CALIBRACION_MINIMA = 15     # MPU6050: grados que "subido" tiene que quedar lejos de "plano"
 CALIBRAR_MS = 3000          # MPU6050: al calibrar se promedia este tiempo (la seccion quieta)
-PUNTOS_MAXIMO = 20          # MPU6050: puntos de la tabla de correccion por sensor
+PUNTOS_MAXIMO = 30          # MPU6050: puntos de la tabla de correccion por sensor (de 5 en 5, hasta 145 grados)
 ARCHIVO_CALIBRACION = "calibracion_sensores.json"   # "plano" y "subido" de los MPU6050: cargar main.py no lo borra
 ARCHIVO_CALIBRACION_VIEJO = "calibracion.json"      # su nombre hasta el 29-11: si solo esta ese, se pasa al nuevo
 ACTIVO_BAJO = True          # reles: True si el modulo se activa con 0
@@ -483,6 +485,14 @@ class Inclinometro:
             return "poco" if self.poco else "plano"
         return "%.1f" % self.angulo()
 
+    def rango(self):
+        """Del punto real mas bajo al mas alto de la tabla ("0:89"); None sin tabla."""
+        if self.eje is None or len(self.puntos) < 2:
+            return None
+        reales = [r for _, r in self.puntos]
+        corto = lambda v: "%d" % v if v == int(v) else "%.1f" % v
+        return corto(min(reales)) + ":" + corto(max(reales))
+
     def guardar(self, posicion, actual, real=None):
         """actual (promedio) pasa a ser "plano", "subido" o un punto de la tabla.
         Devuelve el texto del aviso; None si no cambio nada."""
@@ -737,6 +747,9 @@ def responder():
     partes += ["final_%s=%s" % (nombre, NOMBRE_FINAL[SECCIONES[nombre].topes()])
                for nombre in sorted(SECCIONES) if SECCIONES[nombre].finales]
     partes += ["ang_%s=%s" % (nombre, SENSORES[nombre].estado()) for nombre in sorted(SENSORES)]
+    partes += ["rango_%s=%s" % (nombre, SENSORES[nombre].rango())
+               for nombre in sorted(SENSORES) if SENSORES[nombre].rango()]
+    partes += ["puntos_%s=%d" % (nombre, len(SENSORES[nombre].puntos)) for nombre in sorted(SENSORES)]
     if ALTURA is not None:
         partes += texto_altura()
     texto = "E " + " ".join(partes)

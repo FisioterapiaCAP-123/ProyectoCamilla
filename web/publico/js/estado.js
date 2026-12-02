@@ -15,6 +15,8 @@ export const panel = {
      estado: 'ok'|'falla'|'sincal'|'plano'|'poco'}}. Sin entrada = esa seccion no tiene sensor. */
   sensores: {},
   calibrando: null,  // seccion con el panel de calibrar abierto (solo perfil Desarrollador)
+  rangos: {},        // rango calibrado de cada sensor: {piernas: [0, 89]} (tambien guardado en la Raspberry)
+  calibracion: {},   // ultimo aviso del ESP32 al calibrar: {piernas: {n: 3, texto: 'punto: ...'}}
   /* Pasos del motor de la altura que informa el ESP32: {pasos: 120, centro: true,
      topes: {abajo: -4000|null, arriba: 3800|null}, modo: 'auto'|'manual'}, o null si no los informa */
   altura: null,

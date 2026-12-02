@@ -2,10 +2,11 @@
 import { guardarToken, leerLlave } from './api/cliente.js';
 import { SERVIDOR } from './api/ordenes.js';
 import { activarParo, detenerTodo, liberarParo } from './camilla/movimiento.js';
+import { CONFIG, SUFIJO } from './config.js';
 import { aplicarAngulos } from './camilla/telemetria.js';
 import { control, panel, sesion } from './estado.js';
 import { abrirModal, cerrarModal } from './ui/modales.js';
-import { pintar } from './ui/pintado.js';
+import { pintar, prepararEscalas } from './ui/pintado.js';
 import { registrar } from './ui/registro.js';
 import { porId } from './utilidades.js';
 import { aplicarControl, atenderSolicitud, resolverSolicitud } from './vistas/cesion.js';
@@ -57,6 +58,8 @@ export function recibir(e) {
       pintar();
     }
     recibirSensores(e.hardware.sensores || {});
+    recibirRangos(e.hardware.rangos || {});
+    recibirCalibracion(e.hardware.calibracion || {});
     recibirAltura(e.hardware.altura || null);
   }
 
@@ -94,9 +97,50 @@ function recibirSensores(sensores) {
       registrar('← sensor de ' + s + ': ' + ahora);
       cambio = true;
     }
+    if ((panel.sensores[s] || {}).puntos !== (sensores[s] || {}).puntos) cambio = true;   // tabla de calibrar
   });
   panel.sensores = sensores;
   if (cambio) pintar();
+}
+
+/* Ultimo aviso del ESP32 al calibrar (punto guardado, cancelado...): se muestra en el panel de calibrar */
+function recibirCalibracion(avisos) {
+  let cambio = false;
+  ['cabeza', 'piernas'].forEach((s) => {
+    const nuevo = avisos[s];
+    if (nuevo && (!panel.calibracion[s] || panel.calibracion[s].n !== nuevo.n)) {
+      registrar(`← calibrar ${s}: ${nuevo.texto}`);
+      cambio = true;
+    }
+  });
+  panel.calibracion = avisos;
+  if (cambio) pintar();
+}
+
+/* Rango calibrado de cada sensor (del punto mas bajo al mas alto de su tabla): pasa a ser el
+   minimo y el maximo de la seccion en la barra, el dibujo y "Ir a". Sin rango, los de CONFIG. */
+function recibirRangos(rangos) {
+  let cambio = false;
+  ['cabeza', 'piernas'].forEach((s) => {
+    const r = rangos[s];
+    if (!Array.isArray(r) || r.length !== 2 || !(r[1] - r[0] >= 5)) return;
+    panel.rangos[s] = r;
+    const c = CONFIG[s];
+    if (c.min === r[0] && c.max === r[1]) return;
+    c.min = r[0];
+    c.max = r[1];
+    const campo = porId('campo' + SUFIJO[s]);
+    if (campo) {
+      campo.min = c.min;
+      campo.max = c.max;
+    }
+    registrar(`← rango calibrado de ${s}: ${c.min}° a ${c.max}°`);
+    cambio = true;
+  });
+  if (cambio) {
+    prepararEscalas();
+    pintar();
+  }
 }
 
 /* Pasos de la altura: el modo, el centro y los topes van al registro; los pasos solo a la pantalla */

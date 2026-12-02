@@ -278,12 +278,15 @@ class Camilla:
         return True, None
 
     def calibrar(self, usuario, seccion, posicion):
-        """Guarda la posicion actual de la seccion ("plano" o "subido") para su sensor de angulo."""
+        """Sensor de angulo de la seccion: "plano" o "subido" (posicion actual), "punto 30" (punto de la
+        tabla de correccion: el celular marca 30) o "borrar" (la tabla)."""
         sensor = self.hardware.estado().get("sensores", {}).get(seccion)
         if sensor is None:
             return False, "Esta sección no tiene sensor de ángulo conectado."
         if sensor["estado"] == "falla":
             return False, "El sensor no responde: revisa sus cables."
+        if posicion.startswith("punto") and sensor["estado"] != "ok":
+            return False, "Primero guarda plano y subido."
         if self.motor and self.motor["seccion"] == seccion:
             return False, "Detén la sección antes de calibrar."
         self.hardware.calibrar(seccion, posicion)
@@ -545,8 +548,13 @@ def accion_calibrar(c, d, s, t):
     if s["rol"] != "dev":
         return False, "Solo el perfil Desarrollador puede calibrar los sensores."
     seccion, posicion = d.get("seccion"), d.get("posicion")
-    if seccion not in ("cabeza", "piernas") or posicion not in ("plano", "subido"):
+    if seccion not in ("cabeza", "piernas") or posicion not in ("plano", "subido", "punto", "borrar"):
         return False, None
+    if posicion == "punto":
+        angulo = d.get("angulo")
+        if isinstance(angulo, bool) or not isinstance(angulo, (int, float)) or not -90 <= angulo <= 90:
+            return False, "Escribe el ángulo que marca el celular, entre -90° y 90°."
+        posicion = "punto %g" % round(angulo, 1)
     return c.calibrar(s["usuario"], seccion, posicion)
 
 

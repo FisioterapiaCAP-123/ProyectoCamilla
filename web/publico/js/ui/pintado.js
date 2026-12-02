@@ -97,6 +97,14 @@ function pintarSensor(seccion) {
   const listo = control.conectado && panel.hardware.conectado && estado !== 'falla' && quieta;
   caja.querySelector('[data-posicion="plano"]').disabled = !listo;
   caja.querySelector('[data-posicion="subido"]').disabled = !listo || estado === 'sincal';
+  caja.querySelector('[data-posicion="punto"]').disabled = !listo || estado !== 'ok';
+  const puntos = sensor.puntos || 0;
+  caja.querySelector('[data-posicion="borrar"]').disabled = !listo || puntos === 0;
+  const rango = panel.rangos[seccion];
+  porId('calTabla' + suf).textContent = puntos === 0 ? 'Tabla vacía.'
+    : `Tabla: ${puntos} punto${puntos === 1 ? '' : 's'}` + (rango ? `, de ${conSigno(rango[0])}° a ${conSigno(rango[1])}°.` : '.');
+  const aviso = panel.calibracion[seccion];
+  porId('calAviso' + suf).textContent = aviso ? 'Último aviso del ESP32: ' + aviso.texto : '';
 }
 
 /* Altura: automatico o manual (pedal), su aviso y el panel de pasos (solo el perfil Desarrollador) */

@@ -73,9 +73,12 @@ export const SERVIDOR = {
   // POST /api/control/liberar
   liberarControl() { return enviarControl('/api/control/liberar'); },
 
-  // POST /api/calibrar {seccion, posicion:"plano"|"subido"}   solo perfil Desarrollador, con la seccion quieta
-  //   -> {ok:true} o {ok:false, mensaje:"..."}; el resultado se ve en hardware.sensores
-  calibrar(seccion, posicion) { return enviarControl('/api/calibrar', { seccion, posicion }); },
+  // POST /api/calibrar {seccion, posicion:"plano"|"subido"|"punto"|"borrar", angulo (con punto: lo que marca el celular)}
+  //   solo perfil Desarrollador, con la seccion quieta -> {ok:true} o {ok:false, mensaje:"..."};
+  //   el resultado se ve en hardware.sensores y hardware.calibracion (aviso del ESP32)
+  calibrar(seccion, posicion, angulo) {
+    return enviarControl('/api/calibrar', angulo === undefined ? { seccion, posicion } : { seccion, posicion, angulo });
+  },
 
   // POST /api/altura {accion:"centro"|"arriba"|"abajo"|"borrar"|"manual"|"auto"}
   //   solo perfil Desarrollador: pasos del motor de la altura (centro y topes) y su modo (manual = pedal).
