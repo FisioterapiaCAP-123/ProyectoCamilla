@@ -38,19 +38,17 @@
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="m5 12 7-7 7 7"/></svg>
           </span>
           <span class="rotulo text-uppercase">Elevar</span>
-          <span class="badge paso tipo-dato ms-auto">+1&deg;</span>
         </button>
         <button type="button" class="btn btn-mover d-flex align-items-center gap-3" data-seccion="piernas" data-dir="-1">
           <span class="icono" aria-hidden="true">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v13"/><path d="m19 12-7 7-7-7"/></svg>
           </span>
           <span class="rotulo text-uppercase">Descender</span>
-          <span class="badge paso tipo-dato ms-auto">&minus;1&deg;</span>
         </button>
       </div>
 
       <p class="small text-center mb-0 text-body-secondary">
-        Toque breve: 1&deg;. Mantener presionado: movimiento continuo.
+        Mantén presionado para mover; al soltar se detiene. El ángulo se muestra de 5 en 5.
       </p>
 
       <!-- Calibrar el sensor de angulo (vistas/calibrar.js): solo perfil Desarrollador. Va dentro de la
@@ -95,7 +93,7 @@
         <label for="campoPiernas" class="form-label tipo-titulo text-uppercase fw-semibold mb-1 rotulo-campo-compacto">Ir a</label>
         <div class="input-group has-validation">
           <input type="number" class="form-control tipo-dato text-center fw-semibold campo-angulo" id="campoPiernas"
-                 inputmode="numeric" step="1" autocomplete="off">
+                 inputmode="numeric" step="5" autocomplete="off">
           <span class="input-group-text tipo-dato">&deg;</span>
           <button class="btn btn-acento tipo-titulo text-uppercase fw-semibold px-3 btn-ir" type="button" id="irPiernas">Ir</button>
           <div class="invalid-feedback" id="avisoPiernas"></div>

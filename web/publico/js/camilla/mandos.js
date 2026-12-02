@@ -1,5 +1,5 @@
 /* Eventos de los mandos: botones de hombre muerto, "Ir a" y barra inferior. */
-import { CONFIG, SECCIONES_NUMERICAS, SUFIJO } from '../config.js';
+import { ANGULO_SENSOR, CONFIG, SECCIONES_NUMERICAS, SUFIJO } from '../config.js';
 import { panel } from '../estado.js';
 import { pintar } from '../ui/pintado.js';
 import { registrar } from '../ui/registro.js';
@@ -57,7 +57,12 @@ function conectarCampoAngulo(seccion) {
       invalido(`Escribe un número entre ${c.min}° y ${c.max}°.`);
       return;
     }
-    const grados = Math.round(Number(crudo));
+    const grados = Number(crudo);
+    if (grados % ANGULO_SENSOR.paso !== 0) {
+      invalido(`Solo de ${ANGULO_SENSOR.paso} en ${ANGULO_SENSOR.paso}: por ejemplo 0, 5, 10, 15…`);
+      campo.select();
+      return;
+    }
     if (grados < c.min || grados > c.max) {
       invalido(`Fuera del rango permitido: de ${c.min}° a ${c.max}°.`);
       campo.select();

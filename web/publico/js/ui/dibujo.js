@@ -5,6 +5,7 @@ import { conSigno, porId } from '../utilidades.js';
 const PIVOTE = { cabeza: { x: 248, y: 240 }, piernas: { x: 392, y: 240 } };
 const R_ARCO = 68;
 const R_ETIQUETA = 93;
+const ETIQUETA_AFUERA = 45;   // grados: por debajo, el numero va del otro lado de la linea de referencia
 
 const el = {
   conjunto:     porId('conjunto'),
@@ -16,6 +17,7 @@ const el = {
   arco:         { cabeza: porId('arcoCabeza'),    piernas: porId('arcoPiernas') },
   etiqueta:     { cabeza: porId('etqArcoCabeza'), piernas: porId('etqArcoPiernas') }
 };
+el.conjunto.append(el.etiqueta.cabeza, el.etiqueta.piernas);   // los numeros encima de las secciones
 
 function polar(cx, cy, r, grados) {
   const a = grados * Math.PI / 180;
@@ -39,7 +41,11 @@ function pintarArco(seccion, grados, texto, aBase, sentido) {
     return;
   }
   arco.setAttribute('d', trazarArco(p.x, p.y, R_ARCO, aBase, aBase + sentido * grados));
-  const medio = polar(p.x, p.y, R_ETIQUETA, aBase + sentido * grados / 2);
+  // Angulo chico: el numero no cabe entre la linea y la seccion; va del otro lado de la linea
+  const lado = Math.abs(grados) < ETIQUETA_AFUERA
+    ? aBase - sentido * Math.sign(grados) * 16
+    : aBase + sentido * grados / 2;
+  const medio = polar(p.x, p.y, R_ETIQUETA, lado);
   etiqueta.setAttribute('x', medio[0].toFixed(1));
   etiqueta.setAttribute('y', medio[1].toFixed(1));
   etiqueta.textContent = conSigno(texto) + '°';
