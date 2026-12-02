@@ -44,9 +44,10 @@ GPIO 16 = abajo (al retraer). Con un final tocado no se mueve hacia ese lado, si
 se puede hacia el otro. Un cable cortado se lee como tocado: tambien para.
 
 Angulo real de piernas y cabeza: un MPU6050 (modulo GY-521) debajo de cada seccion,
-cada uno con su propio I2C (el ESP32 tiene dos): piernas SCL 21 y SDA 19 (J7 de la
-placa), cabeza SCL 5 y SDA 18 (J8). Los dos con AD0 a GND (direccion 0x68). Cada bus
-tiene su frecuencia, y si un cable falla el otro sensor sigue leyendo. Se calibra desde la pagina con la seccion quieta: primero "plano"
+cada uno con su propio I2C: piernas SCL 21 y SDA 19 (J7 de la placa), cabeza SCL 5 y
+SDA 18 (J8). Los dos con AD0 a GND (direccion 0x68). Cada bus tiene su frecuencia, y si
+un cable falla el otro sensor sigue leyendo. Es SoftI2C: un MPU trabado por ruido da error
+en vez de colgar el ESP32, y tras 3 fallas se destraba el bus (pulsos en SCL). Se calibra desde la pagina con la seccion quieta: primero "plano"
 (0 grados: abajo del todo) y despues "subido" (lo mas alto). Con esas dos lecturas el ESP32
 sabe alrededor de que eje gira la seccion, asi que no importa como quedo montado el modulo.
 Tabla de correccion de 5 en 5 (con el nivel del celular): desde la pagina o con esp32/calibrar_mpu.py.
@@ -86,8 +87,8 @@ Seguridad:
     - Si pasan SIN_RASPBERRY_MS sin ninguna linea valida de la Raspberry (cable suelto,
       servidor caido o encendido sin ella), la altura vuelve sola al centro (con centro y
       en automatico) y se queda ahi.
-    - Piernas se detiene al tocar su final de carrera (PIERNAS_FINAL_ARRIBA/ABAJO), cuando
-      esten instalados (26-11: todavia no; sin finales, final_piernas no sale en la linea E).
+    - Piernas se detiene al tocar su final de carrera (PIERNAS_FINAL_ARRIBA/ABAJO, instalados
+      el 01-12). Cabeza no lleva finales.
     - Un MPU que falla no detiene nada: los motores siguen y la linea E dice "falla".
     - Con la primera orden de la Raspberry se activa el watchdog: si el programa
       se cuelga, la placa se reinicia y los reles quedan apagados.
@@ -101,20 +102,20 @@ import sys
 import time
 
 import machine
-from machine import I2C, PWM, Pin
+from machine import PWM, Pin, SoftI2C
 
 # ---------- CONFIGURACION ----------
 MODULO = "puente"           # "puente": piernas y cabeza, cada una con su BTS7960 | "reles": cabeza con 4 reles
 PIN_EXTENDER = 13           # piernas, BTS7960: RPWM (placa J5; antes 26)
 PIN_RETRAER = 27            # piernas, BTS7960: LPWM
 PIN_HABILITAR = None        # piernas, BTS7960: R_EN+L_EN; None si van a 3.3 V
-PIERNAS_FINAL_ARRIBA = None  # piernas: final al extender (subir), GPIO 17 cuando se instale; None si no esta
-PIERNAS_FINAL_ABAJO = None   # piernas: final al retraer (bajar), GPIO 16 cuando se instale. Sin finales
+PIERNAS_FINAL_ARRIBA = 17    # piernas: final al extender (subir); None si no esta (instalados el 01-12)
+PIERNAS_FINAL_ABAJO = 16     # piernas: final al retraer (bajar). Sin finales
                              #   conectados los pines leen "los dos tocados" (falla) y piernas no se mueve
 FINAL_ACTIVO = 1            # lo que lee el pin con el final TOCADO: 1 = contacto NC a GND (si se corta
                             #   el cable tambien para); 0 = contacto NO a GND
-CABEZA_EXTENDER = 22        # cabeza, BTS7960: RPWM (placa J6; antes 18)
-CABEZA_RETRAER = 23         # cabeza, BTS7960: LPWM (antes 19)
+CABEZA_EXTENDER = 23        # cabeza, BTS7960: LPWM (placa J6; 01-12: subia al reves con 22)
+CABEZA_RETRAER = 22         # cabeza, BTS7960: RPWM
 VELOCIDAD = 100             # puente H: potencia en % (0 a 100)
 FRECUENCIA_PWM = 1000       # puente H: Hz
 ALTURA_STEPPER = True       # altura con motor paso a paso; False si no esta conectado
@@ -141,6 +142,7 @@ CABEZA_MPU = 0x68           # cabeza: direccion de su MPU6050 (AD0 a GND); None 
 CABEZA_SCL = 5              # cabeza: su propio I2C (placa J8)
 CABEZA_SDA = 18
 CABEZA_I2C_HZ = 20000       # cabeza: cable de unos 2 m, mas lento aguanta mejor el ruido
+MPU_ESPERA_US = 1000        # MPU6050: SoftI2C no espera mas que esto a que SCL suba
 MPU_CADA_MS = 100           # MPU6050: cada cuanto se lee cada modulo
 MPU_SUAVIZADO = 0.3         # MPU6050: cuanto pesa cada lectura nueva (0 a 1; menos = mas suave y mas lento)
 CALIBRACION_MINIMA = 15     # MPU6050: grados que "subido" tiene que quedar lejos de "plano"
@@ -402,8 +404,11 @@ class Inclinometro:
     la seccion en plano y la seccion subida, sabe alrededor de que eje gira la seccion:
     no importa como quedo montado el modulo. El angulo es positivo hacia "subido"."""
 
-    def __init__(self, bus, direccion, guardado):
-        self.bus = bus
+    def __init__(self, nombre, pines, direccion, guardado):
+        self.nombre = nombre
+        self.pines = pines      # (scl, sda, hz): para rehacer el bus al destrabarlo
+        self.bus = self.abrir_bus()
+        self.trabado = False    # ya se aviso que el bus estaba trabado
         self.direccion = direccion
         self.gravedad = None    # lectura suavizada [x, y, z]; None si el modulo no responde
         self.fallos = 0         # lecturas fallidas seguidas
@@ -416,6 +421,31 @@ class Inclinometro:
         self.eje = None         # eje de la bisagra (unitario), calculado con plano y subido
         self.preparar()
         self.despertar()
+
+    def abrir_bus(self):
+        scl, sda, hz = self.pines
+        return SoftI2C(scl=Pin(scl), sda=Pin(sda), freq=hz, timeout=MPU_ESPERA_US)
+
+    def destrabar(self):
+        """Ruido a media lectura: el MPU puede quedar sosteniendo SDA en 0. Pulsos en SCL hasta
+        que la suelte, un STOP y el bus de nuevo. True si estaba trabado."""
+        scl_n, sda_n, _ = self.pines
+        sda = Pin(sda_n, Pin.IN, Pin.PULL_UP)
+        trabado = sda.value() == 0
+        if trabado:
+            scl = Pin(scl_n, Pin.OPEN_DRAIN, value=1)
+            for _ in range(9):
+                scl.value(0)
+                time.sleep_us(10)
+                scl.value(1)
+                time.sleep_us(10)
+                if sda.value():
+                    break
+            sda = Pin(sda_n, Pin.OPEN_DRAIN, value=0)   # STOP: SDA sube con SCL arriba
+            time.sleep_us(10)
+            sda.value(1)
+        self.bus = self.abrir_bus()
+        return trabado
 
     def despertar(self):
         try:
@@ -437,8 +467,12 @@ class Inclinometro:
         if self.fallos >= 3 and time.ticks_diff(ahora, self.reintento) < 0:
             return      # no responde: se espera antes de volver a probar
         try:
-            if self.fallos >= 3 and not self.despertar():
-                raise OSError("sin respuesta")
+            if self.fallos >= 3:
+                if self.destrabar() and not self.trabado:
+                    self.trabado = True
+                    print("# %s bus: destrabado (SDA estaba pegado)" % self.nombre)
+                if not self.despertar():
+                    raise OSError("sin respuesta")
             x, y, z = struct.unpack(">hhh", self.bus.readfrom_mem(self.direccion, 0x3B, 6))
         except OSError:
             self.fallos += 1
@@ -447,6 +481,7 @@ class Inclinometro:
                 self.reintento = time.ticks_add(ahora, 1000)
             return
         self.fallos = 0
+        self.trabado = False
         if x == 0 and y == 0 and z == 0:    # se reinicio (cable flojo) y quedo dormido
             self.despertar()
             return
@@ -616,17 +651,16 @@ else:
             print("# altura desactivada:", error)
 ALTURA = SECCIONES["altura"].pares[0] if "altura" in SECCIONES else None   # el Stepper, para sus pasos
 
-# Un MPU6050 por seccion, cada uno en su propio I2C (el ESP32 tiene dos: 0 y 1) y con
-# su velocidad. Si uno falla, el otro sensor y los motores siguen igual.
+# Un MPU6050 por seccion, cada uno en su propio I2C (SoftI2C) y con su velocidad.
+# Si uno falla, el otro sensor y los motores siguen igual.
 SENSORES = {}
 _mpu = [m for m in (("piernas", PIERNAS_MPU, PIERNAS_SCL, PIERNAS_SDA, PIERNAS_I2C_HZ),
                     ("cabeza", CABEZA_MPU, CABEZA_SCL, CABEZA_SDA, CABEZA_I2C_HZ))
         if m[1] is not None and m[0] in SECCIONES]
 _guardada = leer_calibracion() if _mpu else {}
-for _id, (_nombre, _direccion, _scl, _sda, _hz) in enumerate(_mpu):
+for _nombre, _direccion, _scl, _sda, _hz in _mpu:
     try:
-        _bus = I2C(_id, scl=Pin(_scl), sda=Pin(_sda), freq=_hz)
-        SENSORES[_nombre] = Inclinometro(_bus, _direccion, _guardada.get(_nombre, {}))
+        SENSORES[_nombre] = Inclinometro(_nombre, (_scl, _sda, _hz), _direccion, _guardada.get(_nombre, {}))
     except Exception as error:
         print("# sensor de %s desactivado: %s" % (_nombre, error))
 
