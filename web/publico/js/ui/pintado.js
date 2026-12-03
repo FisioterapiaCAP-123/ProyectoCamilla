@@ -79,7 +79,8 @@ function pintarSensor(seccion) {
   const [texto, tono] = sensor ? SENSOR[sensor.estado] || SENSOR.falla : ['Estimado', 'text-bg-light'];
   const badge = porId('sensor' + suf);
   if (badge.textContent !== texto) badge.textContent = texto;
-  badge.className = 'badge tipo-dato text-uppercase ms-auto ' + tono;
+  /* De donde sale el angulo (sensor, falla, estimado...) solo lo ve el perfil Desarrollador */
+  badge.className = 'badge tipo-dato text-uppercase ms-auto ' + tono + (sesion.rol === 'dev' ? '' : ' d-none');
 
   const puede = sesion.rol === 'dev' && Boolean(sensor);
   if (!puede && panel.calibrando === seccion) panel.calibrando = null;

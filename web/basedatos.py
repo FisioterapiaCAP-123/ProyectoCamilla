@@ -49,7 +49,7 @@ SEXOS = {"F": "Femenino", "M": "Masculino"}
 MEDIDAS = {  # (minimo, maximo, decimales, aviso)
     "estatura": (0.3, 2.5, 2, "La estatura va de 0.30 a 2.50 m."),
     "peso": (1, 900, 1, "El peso va de 1 a 900 lb."),
-    "dolor": (0, 10, 0, "El dolor es un número entero de 0 a 10."),  # escala EVA: 0 = sin dolor
+    "dolor": (0, 10, 0, "El dolor es un número entero de 0 a 10."),  # escala de dolor: 0 = sin dolor
 }
 
 TABLAS = """
@@ -264,6 +264,22 @@ def cambiar_usuario(id_usuario, **campos):
             con.execute("DELETE FROM llaves WHERE id_usuario = ?", (id_usuario,))
         return con.execute(f"UPDATE usuarios SET {columnas} WHERE id = ?",
                            (*campos.values(), id_usuario)).rowcount == 1
+
+
+def borrar_todo_menos(id_usuario):
+    """Boton del perfil Desarrollador: borra todos los pacientes y todos los perfiles menos el suyo.
+    Antes copia el archivo entero a camilla.db.respaldo-AAAA-MM-DD_HHMMSS (al lado, fuera de git).
+    Devuelve (nombre del respaldo, pacientes borrados, ids de los perfiles borrados)."""
+    respaldo = ARCHIVO.with_name(f"{ARCHIVO.name}.respaldo-{datetime.now():%Y-%m-%d_%H%M%S}")
+    with closing(abrir()) as con, closing(sqlite3.connect(respaldo)) as copia:
+        con.backup(copia)  # copia consistente aunque otra peticion este escribiendo
+    respaldo.chmod(0o600)  # tiene datos de pacientes, igual que camilla.db
+    with closing(abrir()) as con, con:
+        otros = [f["id"] for f in con.execute("SELECT id FROM usuarios WHERE id != ?", (id_usuario,))]
+        pacientes = con.execute("DELETE FROM pacientes").rowcount
+        con.execute("DELETE FROM llaves WHERE id_usuario != ?", (id_usuario,))
+        con.execute("DELETE FROM usuarios WHERE id != ?", (id_usuario,))
+    return respaldo.name, pacientes, otros
 
 
 def borrar_usuario(id_usuario):

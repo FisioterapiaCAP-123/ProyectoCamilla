@@ -13,6 +13,43 @@
     </div>
   </div>
 </details>
+<!-- Red Camilla y base de datos (vistas/sistema.js) -->
+<details class="my-3" id="detallesSistema">
+  <summary class="small text-uppercase fw-semibold resumen-registro text-body-secondary">
+    Sistema (desarrollador)
+  </summary>
+  <div class="row g-3 mt-1">
+    <div class="col-12 col-lg-6">
+      <div class="bg-body border rounded-3 p-3 h-100 d-flex flex-column gap-2">
+        <h3 class="h6 tipo-titulo text-uppercase mb-0">Red Camilla</h3>
+        <p class="small text-body-secondary mb-0">
+          Al apagarla, la Raspberry vuelve a su WiFi de siempre y la página sigue en la IP de esa red.
+          Vuelve sola al reiniciar la Raspberry, o con Encender red entrando por esa IP.
+        </p>
+        <p class="small mb-0">Estado: <b id="sisRed">consultando…</b></p>
+        <div class="d-flex gap-2 flex-wrap">
+          <button type="button" class="btn btn-outline-danger btn-sm tipo-titulo text-uppercase fw-semibold" id="btnRedApagar">Apagar red</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm tipo-titulo text-uppercase fw-semibold" id="btnRedEncender">Encender red</button>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-6">
+      <form class="bg-body border border-danger rounded-3 p-3 h-100 d-flex flex-column gap-2" id="formBorrarTodo" autocomplete="off">
+        <h3 class="h6 tipo-titulo text-uppercase mb-0 text-danger">Borrar base de datos</h3>
+        <p class="small text-body-secondary mb-0">
+          Borra todos los registros de pacientes y todos los perfiles, menos el tuyo. Antes se guarda una copia
+          del archivo en web/ (camilla.db.respaldo-…).
+        </p>
+        <label for="sisConfirmar" class="small fw-semibold mb-0">Escribe BORRAR para confirmar</label>
+        <div class="d-flex gap-2 flex-wrap">
+          <input type="text" class="form-control form-control-sm tipo-dato w-auto flex-grow-1" id="sisConfirmar" maxlength="10" spellcheck="false">
+          <button type="submit" class="btn btn-danger btn-sm tipo-titulo text-uppercase fw-semibold" id="btnBorrarTodo" disabled>Borrar todo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <p class="small fw-semibold mb-0 mt-2" id="sisMensaje" aria-live="polite"></p>
+</details>
 <details class="my-3">
   <summary class="small text-uppercase fw-semibold resumen-registro text-body-secondary">
     Registro de comandos (desarrollo)

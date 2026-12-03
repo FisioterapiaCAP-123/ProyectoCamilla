@@ -30,8 +30,9 @@ function menuAcciones(u) {
     '<button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle" data-bs-toggle="dropdown" ' +
             'data-bs-popper-config=\'{"strategy":"fixed"}\' aria-expanded="false">Opciones</button>' +
     '<ul class="dropdown-menu dropdown-menu-end shadow">' +
-      /* el rol Desarrollador solo se da y se quita desde la terminal */
-      (u.rol === 'dev' ? '' : opcion('rol', u.id, u.rol === 'admin' ? 'Hacer fisioterapeuta' : 'Hacer administrador')) +
+      /* el rol Desarrollador solo se da desde la terminal; quitarlo, solo otro Desarrollador */
+      (u.rol !== 'dev' ? opcion('rol', u.id, u.rol === 'admin' ? 'Hacer fisioterapeuta' : 'Hacer administrador')
+        : sesion.rol === 'dev' ? opcion('aAdmin', u.id, 'Hacer administrador') + opcion('aFisio', u.id, 'Hacer fisioterapeuta') : '') +
       opcion('activo', u.id, u.activo ? 'Desactivar' : 'Activar') +
       opcion('clave', u.id, 'Cambiar contraseña') +
       '<li><hr class="dropdown-divider"></li>' +
@@ -68,13 +69,14 @@ function cambiarUsuario(accion, datos, aviso) {
 
 function hacerAdministrador(u) {
   confirmar(`¿Hacer administrador a ${u.nombre}?`,
-    'Podrá ver los registros de pacientes y administrar los perfiles.', 'Hacer administrador', false,
+    u.rol === 'dev' ? 'Dejará de ser Desarrollador: ya no verá la depuración ni podrá calibrar, pero seguirá administrando registros y perfiles.'
+      : 'Podrá ver los registros de pacientes y administrar los perfiles.', 'Hacer administrador', false,
     () => cambiarUsuario('rol', { id: u.id, rol: 'admin' }, `${u.nombre} ahora es administrador`));
 }
 
 function quitarAdministrador(u) {
-  confirmar(`¿Quitarle el rol de administrador a ${u.nombre}?`,
-    'Quedará como fisioterapeuta y ya no podrá ver los registros ni los perfiles.', 'Quitar rol', true,
+  confirmar(u.rol === 'dev' ? `¿Hacer fisioterapeuta a ${u.nombre}?` : `¿Quitarle el rol de administrador a ${u.nombre}?`,
+    'Quedará como fisioterapeuta y ya no podrá ver los registros ni los perfiles.', u.rol === 'dev' ? 'Hacer fisioterapeuta' : 'Quitar rol', true,
     () => cambiarUsuario('rol', { id: u.id, rol: 'fisio' }, `${u.nombre} ahora es fisioterapeuta`));
 }
 
@@ -100,6 +102,8 @@ function pedirClaveNueva(u) {
 
 const ACCIONES = {
   rol: (u) => (u.rol === 'admin' ? quitarAdministrador(u) : hacerAdministrador(u)),
+  aAdmin: hacerAdministrador,   // perfil Desarrollador: solo lo ve otro Desarrollador
+  aFisio: quitarAdministrador,
   activo: (u) => (u.activo ? desactivar(u) : cambiarUsuario('activo', { id: u.id, activo: true }, `${u.nombre} fue activado de nuevo`)),
   borrar,
   clave: pedirClaveNueva

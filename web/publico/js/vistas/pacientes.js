@@ -10,7 +10,7 @@ const EDAD_MAXIMA = 120;
 const MEDIDAS = {   // minimo, maximo, decimales, aviso
   estatura: [0.3, 2.5, 2, 'La estatura va de 0.30 a 2.50 m.'],
   peso: [1, 900, 1, 'El peso va de 1 a 900 lb.'],
-  dolor: [0, 10, 0, 'El dolor es un número entero de 0 a 10.']   // escala EVA: 0 = sin dolor
+  dolor: [0, 10, 0, 'El dolor es un número entero de 0 a 10.']   // escala de dolor: 0 = sin dolor
 };
 const PARRAFOS = ['diagnostico', 'notas'];   // conservan los saltos de linea
 const TELEFONOS = ['telefono', 'emergencia_telefono'];
@@ -293,7 +293,7 @@ function abrirFicha(p) {
     ]) +
     seccionFicha('Atención', [
       { rotulo: 'Fisioterapeuta responsable', texto: p.fisioterapeuta },
-      { rotulo: 'Dolor (EVA)', html: p.dolor != null && insigniaDolor(p.dolor) },
+      { rotulo: 'Escala de dolor', html: p.dolor != null && insigniaDolor(p.dolor) },
       { rotulo: 'Próxima cita', texto: textoCita },
       { rotulo: 'Diagnóstico', texto: p.diagnostico, ancho: true },
       { rotulo: 'Notas', texto: p.notas, ancho: true }

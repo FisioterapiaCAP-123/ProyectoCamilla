@@ -80,6 +80,9 @@ LARGO_JSON = 4096  # bytes que se aceptan en una peticion
 # Boton Apagar: systemctl con sudo sin clave, solo para esta orden (lo permite red/instalar_arranque.sh)
 APAGAR = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
 APAGAR_ESPERA_CENTRO = 20  # segundos que se espera a que la altura llegue al centro antes de apagar
+# Perfil Desarrollador: apagar la red Camilla (la Raspberry vuelve a su WiFi) o encenderla de nuevo
+RED = {"apagar": ["sudo", "-n", "/usr/bin/systemctl", "stop", "camilla-red"],
+       "encender": ["sudo", "-n", "/usr/bin/systemctl", "start", "camilla-red"]}
 LARGO_EXCEL = 64 * 1024  # la descarga de Excel manda la lista de registros que se ven (hasta ~9000)
 
 SILENCIO = ("/api/estado", "/api/mover", "/api/depuracion", "/vendor/", "/css/", "/js/")  # se piden muy seguido: no se anotan en el registro
@@ -295,6 +298,22 @@ class Camilla:
         anotar(f"{sesion['usuario']} apago la camilla")
         threading.Thread(target=self.terminar_apagado, daemon=True).start()
         return True, None
+
+    def cambiar_red(self, usuario, accion):
+        """Perfil Desarrollador: apaga la red Camilla (la Raspberry vuelve a su WiFi de siempre y la pagina
+        sigue en la IP de esa red) o la enciende. Al reiniciar la Raspberry la red vuelve sola."""
+        if accion not in RED:
+            return False, None
+        if self.hardware.simulado or not en_raspberry():
+            return False, "La red Camilla solo se apaga o se enciende en la Raspberry."
+        if subprocess.run(["sudo", "-n", "-l"] + RED[accion][2:], capture_output=True).returncode != 0:
+            return False, "Falta el permiso. En la Raspberry: cd red && sudo ./instalar_arranque.sh"
+        anotar(f"{usuario} {'apago' if accion == 'apagar' else 'encendio'} la red Camilla")
+        # un momento despues: que la respuesta llegue antes de que se corte la red
+        threading.Timer(1.5, subprocess.run, (RED[accion],), {"capture_output": True}).start()
+        if accion == "apagar":
+            return True, "La red Camilla se apaga en unos segundos y la Raspberry vuelve a su WiFi. Vuelve sola al reiniciar."
+        return True, "La red Camilla se enciende en unos segundos: esta conexión se cortará. Conéctate a la red Camilla."
 
     def terminar_apagado(self):
         limite = time.monotonic() + APAGAR_ESPERA_CENTRO
@@ -622,6 +641,14 @@ ACCIONES = {
 }
 
 
+def estado_red():
+    """Para la depuracion: si el servicio de la red Camilla esta activo."""
+    if not en_raspberry():
+        return "no disponible (no es la Raspberry)"
+    r = subprocess.run(["systemctl", "is-active", "camilla-red"], capture_output=True, text=True)
+    return {"active": "encendida", "inactive": "apagada", "activating": "encendiendo"}.get(r.stdout.strip(), r.stdout.strip() or "desconocido")
+
+
 def en_raspberry():
     """El boton Apagar nunca apaga una PC: solo la Raspberry."""
     try:
@@ -668,9 +695,9 @@ def administrar(ruta, datos, admin):
     if ruta == "/api/usuarios/rol":
         if datos.get("rol") not in basedatos.ROLES:
             return {"ok": False, "mensaje": "Ese rol no existe."}
-        if perfil["rol"] == "dev":
-            return {"ok": False, "mensaje": "El rol Desarrollador solo se cambia desde la terminal de la Raspberry."}
-        basedatos.cambiar_usuario(perfil["id"], rol=datos["rol"])
+        if perfil["rol"] == "dev" and admin["rol"] != "dev":
+            return {"ok": False, "mensaje": "El rol Desarrollador solo lo puede quitar otro Desarrollador."}
+        basedatos.cambiar_usuario(perfil["id"], rol=datos["rol"], dev=0)  # dev=0: al cambiar de rol deja de ser Desarrollador
         with candado:
             camilla.cambiar_rol(perfil["id"], datos["rol"])
         anotar(f"{admin['usuario']} cambio el rol de {perfil['usuario']} a {datos['rol']}")
@@ -762,6 +789,13 @@ class Manejador(BaseHTTPRequestHandler):
                 if perfil["rol"] != "dev":
                     return self.json(403, {"ok": False, "mensaje": "Solo el perfil Desarrollador."})
                 ok, depuracion = None, camilla.depuracion()
+            elif ruta in ("/api/dev/red", "/api/dev/borrar"):
+                if perfil["rol"] != "dev":
+                    return self.json(403, {"ok": False, "mensaje": "Solo el perfil Desarrollador."})
+                if ruta == "/api/dev/red":
+                    ok, mensaje = camilla.cambiar_red(perfil["usuario"], datos.get("accion"))
+                else:
+                    ok = None  # la base de datos se borra fuera del candado
             elif ruta in ("/api/manual", "/api/pin/abrir", "/api/pin/crear", "/api/pin/cerrar", "/api/pin/seguir"):
                 ok = None  # el archivo y el PIN se leen fuera del candado
             elif not ruta.startswith(("/api/pacientes/", "/api/usuarios/")):
@@ -776,7 +810,9 @@ class Manejador(BaseHTTPRequestHandler):
                     sesion["abierto_hasta"] = time.monotonic() + REGISTROS_ABIERTO
         if ok is None:
             if ruta == "/api/depuracion":
-                return self.json(200, dict(depuracion, ok=True))
+                return self.json(200, dict(depuracion, ok=True, red=estado_red()))
+            if ruta == "/api/dev/borrar":
+                return self.borrar_todo(datos, perfil)
             if ruta == "/api/manual":
                 return self.manual(datos, perfil)
             if ruta.startswith("/api/pin/"):
@@ -851,6 +887,18 @@ class Manejador(BaseHTTPRequestHandler):
         if llave and nueva:
             respuesta["llave"] = llave
         self.json(200, respuesta)
+
+    def borrar_todo(self, datos, dev):
+        """Perfil Desarrollador: borra pacientes y perfiles, menos el suyo, con copia previa del archivo."""
+        if datos.get("confirmar") != "BORRAR":
+            return self.json(200, {"ok": False, "mensaje": "Escribe BORRAR para confirmar."})
+        respaldo, pacientes, otros = basedatos.borrar_todo_menos(dev["id"])
+        with candado:
+            for id_usuario in otros:
+                camilla.echar(id_usuario, "perfil borrado")
+        anotar(f"{dev['usuario']} borro la base de datos: {pacientes} pacientes y {len(otros)} perfiles (copia en web/{respaldo})")
+        return self.json(200, {"ok": True, "mensaje": f"Se borraron {pacientes} registros de pacientes y {len(otros)} "
+                                                  f"perfiles. Copia previa: web/{respaldo}"})
 
     def excel(self, datos, admin):
         """Los registros pedidos (los que se ven en la tabla, en ese orden) como archivo .xlsx."""

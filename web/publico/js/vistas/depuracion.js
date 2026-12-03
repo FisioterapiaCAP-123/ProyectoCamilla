@@ -44,6 +44,7 @@ function pintar(d) {
     linea('Altura', textoAltura(d.altura)),
     linea('Motor', motor),
     linea('Paro', d.paro ? 'ACTIVO' : 'no'),
+    linea('Red', d.red || '—'),
     linea('Control', d.titular || 'nadie'),
     linea('Sesiones', ''),
     ...(d.sesiones || []).map((s) => `  ${s.usuario} (${s.rol}) ${s.ip || '-'} · hace ${s.hace_s} s`)
