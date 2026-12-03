@@ -47,7 +47,9 @@ Angulo real de piernas y cabeza: un MPU6050 (modulo GY-521) debajo de cada secci
 cada uno con su propio I2C: piernas SCL 21 y SDA 19 (J7 de la placa), cabeza SCL 5 y
 SDA 18 (J8). Los dos con AD0 a GND (direccion 0x68). Cada bus tiene su frecuencia, y si
 un cable falla el otro sensor sigue leyendo. Es SoftI2C: un MPU trabado por ruido da error
-en vez de colgar el ESP32, y tras 3 fallas se destraba el bus (pulsos en SCL). Se calibra desde la pagina con la seccion quieta: primero "plano"
+en vez de colgar el ESP32, y tras 3 fallas se destraba el bus (pulsos en SCL). Una lectura que no mide ~1 g (bits
+perdidos en el cable largo de cabeza) se descarta como falla, y una que salta mas de 5 grados
+de golpe se ignora salvo que se repita 3 veces. Se calibra desde la pagina con la seccion quieta: primero "plano"
 (0 grados: abajo del todo) y despues "subido" (lo mas alto). Con esas dos lecturas el ESP32
 sabe alrededor de que eje gira la seccion, asi que no importa como quedo montado el modulo.
 Tabla de correccion de 5 en 5 (con el nivel del celular): desde la pagina o con esp32/calibrar_mpu.py.
@@ -145,6 +147,11 @@ CABEZA_I2C_HZ = 20000       # cabeza: cable de unos 2 m, mas lento aguanta mejor
 MPU_ESPERA_US = 1000        # MPU6050: SoftI2C no espera mas que esto a que SCL suba
 MPU_CADA_MS = 100           # MPU6050: cada cuanto se lee cada modulo
 MPU_SUAVIZADO = 0.3         # MPU6050: cuanto pesa cada lectura nueva (0 a 1; menos = mas suave y mas lento)
+MPU_MARGEN_G = 0.1          # MPU6050: lectura que no mide 1 g +-10 % = dato danado en el cable: se descarta
+MPU_SALTO_GRADOS = 5        # MPU6050: lectura a mas de esto de la anterior (100 ms) = dato danado...
+MPU_SALTO_VECES = 3         # ...salvo que se repita estas veces seguidas (fue un cambio real)
+MPU_G2_MIN = int((16384 * (1 - MPU_MARGEN_G)) ** 2)    # 16384 = 1 g (rango +-2 g)
+MPU_G2_MAX = int((16384 * (1 + MPU_MARGEN_G)) ** 2)
 CALIBRACION_MINIMA = 15     # MPU6050: grados que "subido" tiene que quedar lejos de "plano"
 CALIBRAR_MS = 3000          # MPU6050: al calibrar se promedia este tiempo (la seccion quieta)
 PUNTOS_MAXIMO = 30          # MPU6050: puntos de la tabla de correccion por sensor (de 5 en 5, hasta 145 grados)
@@ -412,6 +419,7 @@ class Inclinometro:
         self.direccion = direccion
         self.gravedad = None    # lectura suavizada [x, y, z]; None si el modulo no responde
         self.fallos = 0         # lecturas fallidas seguidas
+        self.saltos = 0         # lecturas seguidas descartadas por salto
         self.reintento = 0      # sin respuesta, se vuelve a probar desde este momento
         self.plano = guardado.get("plano")
         self.subido = guardado.get("subido")
@@ -474,6 +482,8 @@ class Inclinometro:
                 if not self.despertar():
                     raise OSError("sin respuesta")
             x, y, z = struct.unpack(">hhh", self.bus.readfrom_mem(self.direccion, 0x3B, 6))
+            if not MPU_G2_MIN < x * x + y * y + z * z < MPU_G2_MAX:
+                raise OSError("dato danado")    # ruido en el cable, o dormido tras reiniciarse (0 0 0)
         except OSError:
             self.fallos += 1
             if self.fallos >= 3:
@@ -482,9 +492,11 @@ class Inclinometro:
             return
         self.fallos = 0
         self.trabado = False
-        if x == 0 and y == 0 and z == 0:    # se reinicio (cable flojo) y quedo dormido
-            self.despertar()
-            return
+        if self.gravedad is not None and grados_entre(self.gravedad, (x, y, z)) > MPU_SALTO_GRADOS:
+            self.saltos += 1
+            if self.saltos < MPU_SALTO_VECES:
+                return      # salto suelto: dato danado que paso el filtro de 1 g
+        self.saltos = 0
         if self.medicion is not None:
             m = self.medicion["suma"]
             m[0], m[1], m[2] = m[0] + x, m[1] + y, m[2] + z
