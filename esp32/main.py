@@ -41,7 +41,8 @@ Con la protoboard vieja hay que cambiar esos cables.
 Finales de carrera de piernas: contacto NC del microswitch entre el GPIO y GND
 (C y NC; sin resistencia, se usa la interna). GPIO 17 = arriba (al extender),
 GPIO 16 = abajo (al retraer). Con un final tocado no se mueve hacia ese lado, si
-se puede hacia el otro. Un cable cortado se lee como tocado: tambien para.
+se puede hacia el otro. Un cable cortado se lee como tocado: tambien para. Si los dos
+se leen tocados a la vez (falla de cableado) se ignoran y piernas se mueve igual.
 
 Angulo real de piernas y cabeza: un MPU6050 (modulo GY-521) debajo de cada seccion,
 cada uno con su propio I2C: piernas SCL 21 y SDA 19 (J7 de la placa), cabeza SCL 5 y
@@ -90,7 +91,7 @@ Seguridad:
       servidor caido o encendido sin ella), la altura vuelve sola al centro (con centro y
       en automatico) y se queda ahi.
     - Piernas se detiene al tocar su final de carrera (PIERNAS_FINAL_ARRIBA/ABAJO, instalados
-      el 01-12). Cabeza no lleva finales.
+      el 01-12). Si los dos se leen tocados (falla) no bloquea. Cabeza no lleva finales.
     - Un MPU que falla no detiene nada: los motores siguen y la linea E dice "falla".
     - Con la primera orden de la Raspberry se activa el watchdog: si el programa
       se cuelga, la placa se reinicia y los reles quedan apagados.
@@ -113,7 +114,7 @@ PIN_RETRAER = 27            # piernas, BTS7960: LPWM
 PIN_HABILITAR = None        # piernas, BTS7960: R_EN+L_EN; None si van a 3.3 V
 PIERNAS_FINAL_ARRIBA = 17    # piernas: final al extender (subir); None si no esta (instalados el 01-12)
 PIERNAS_FINAL_ABAJO = 16     # piernas: final al retraer (bajar). Sin finales
-                             #   conectados los pines leen "los dos tocados" (falla) y piernas no se mueve
+                             #   conectados los pines leen "los dos tocados" (falla) y se ignoran
 FINAL_ACTIVO = 1            # lo que lee el pin con el final TOCADO: 1 = contacto NC a GND (si se corta
                             #   el cable tambien para); 0 = contacto NO a GND
 CABEZA_EXTENDER = 23        # cabeza, BTS7960: LPWM (placa J6; 01-12: subia al reves con 22)
@@ -588,16 +589,20 @@ class Seccion:
         self.visto = 0          # cuando llego la ultima orden de mover
         self.libre_desde = None  # antes de este momento no se puede arrancar
 
-    def en_final(self, cual):
-        """Final de carrera tocado, o tope de pasos del stepper (o la altura en manual)."""
+    def tocado(self, cual):
         pin = self.finales.get(cual)
-        if pin is not None and pin.value() == FINAL_ACTIVO:
+        return pin is not None and pin.value() == FINAL_ACTIVO
+
+    def en_final(self, cual):
+        """Final de carrera tocado, o tope de pasos del stepper (o la altura en manual).
+        Los dos finales tocados a la vez es falla de cableado: no bloquea."""
+        if self.tocado(cual) and not (len(self.finales) == 2 and self.topes() == "ab"):
             return True
         return any(par.en_tope(cual) for par in self.pares if hasattr(par, "en_tope"))
 
     def topes(self):
         """Los finales tocados, para la linea E: "a", "b", "ab" o ""."""
-        return "".join(cual for cual in "ab" if self.en_final(cual))
+        return "".join(cual for cual in "ab" if self.tocado(cual))
 
     def apagar_reles(self):
         for par in self.pares:
