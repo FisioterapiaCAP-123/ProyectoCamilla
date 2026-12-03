@@ -38,26 +38,11 @@
 .btn-mover.presionado .paso{background:rgba(255,255,255,.25)!important;color:#fff!important}
 @media (max-width:540px){ .btn-mover .ayuda{display:none} }
 
-/* Boton de accion tenido del acento de la seccion */
-.btn-acento{
-  --bs-btn-color:#fff;
-  --bs-btn-bg:var(--acento-txt);
-  --bs-btn-border-color:var(--acento-txt);
-  --bs-btn-hover-color:#fff;
-  --bs-btn-hover-bg:var(--acento);
-  --bs-btn-hover-border-color:var(--acento);
-  --bs-btn-active-color:#fff;
-  --bs-btn-active-bg:var(--acento);
-  --bs-btn-active-border-color:var(--acento);
-}
-.btn-ir{font-size:1.15rem;letter-spacing:.06em}
-
 /* Botones grandes: faciles de pulsar en un celular o una tablet */
 .btn-accion{min-height:58px;font-size:1.3rem;letter-spacing:.06em}
 .btn-accion-sec{font-size:1.2rem;border-width:2px}
 .btn-decision{font-size:1.35rem;border-width:2px}
 .btn-entrar{font-size:1.4rem;letter-spacing:.08em}
-.btn-plano{font-size:1.25rem;letter-spacing:.07em;border-width:2px}
 .btn-paro{font-size:1.4rem;letter-spacing:.09em;border-width:2px;min-width:180px}
 
 /* Botones de los formularios y de la barra de control */

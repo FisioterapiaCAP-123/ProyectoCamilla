@@ -1,6 +1,5 @@
 export const porId = (id) => document.getElementById(id);
 
-export function signo(n) { return n > 0 ? 1 : (n < 0 ? -1 : 0); }
 export function conSigno(n) { return (n > 0 ? '+' : '') + n; }
 
 /* Texto de usuarios dentro de HTML: nunca se pega sin escapar */

@@ -1,10 +1,10 @@
-/* Movimiento de la camilla: botones sostenidos, "Ir a" y paro. */
+/* Movimiento de la camilla: botones sostenidos y paro. */
 import { SERVIDOR } from '../api/ordenes.js';
-import { CONFIG, RITMO, SECCIONES, SUFIJO } from '../config.js';
+import { CONFIG, RITMO, SUFIJO } from '../config.js';
 import { conSensor, panel, puedeMover } from '../estado.js';
 import { anunciar, pintar } from '../ui/pintado.js';
 import { registrar } from '../ui/registro.js';
-import { porId, signo } from '../utilidades.js';
+import { porId } from '../utilidades.js';
 
 const DURACION_TOPE_MS = 1800;
 const topeId = { cabeza: null, piernas: null };
@@ -76,56 +76,9 @@ export function detenerManual() {
   pintar();
 }
 
-export function irA(objetivos, nombre) {
-  if (!puedeMover()) return;
-  detenerTodo();
-
-  /* "Ir a" todavia no mueve motores: solo anima la estimacion. Con sensor real no se finge */
-  const destino = { altura: null, cabeza: null, piernas: null, nombre, timerId: null };
-  SECCIONES.forEach((s) => {
-    if (typeof objetivos[s] === 'number' && !conSensor(s)) {
-      destino[s] = Math.round(Math.min(CONFIG[s].max, Math.max(CONFIG[s].min, objetivos[s])));
-    }
-  });
-  if (SECCIONES.every((s) => destino[s] === null)) {
-    registrar('DESTINO ' + nombre.toUpperCase() + ': con sensor real, "Ir a" todavía no mueve los motores');
-    return;
-  }
-  panel.destino = destino;
-  registrar('DESTINO ' + nombre.toUpperCase() + '  ' +
-    SECCIONES.filter((s) => destino[s] !== null).map((s) => s + '=' + destino[s]).join('  '));
-
-  destino.timerId = setInterval(() => {
-    if (!puedeMover()) {
-      cancelarDestino();
-      return;
-    }
-    let movio = false;
-    SECCIONES.forEach((s) => {
-      if (destino[s] === null || destino[s] === panel.valor[s]) return;
-      if (darPaso(s, signo(destino[s] - panel.valor[s]))) movio = true;
-    });
-    if (!movio) {
-      registrar('DESTINO ' + destino.nombre.toUpperCase() + ' ALCANZADO');
-      cancelarDestino();
-      anunciar();
-    }
-  }, RITMO.automatico);
-
-  pintar();
-}
-
-function cancelarDestino() {
-  if (!panel.destino) return;
-  clearInterval(panel.destino.timerId);
-  panel.destino = null;
-  pintar();
-}
-
-/* Corta lo que este en marcha, sea un boton sostenido o un "Ir a" */
+/* Corta lo que este en marcha */
 export function detenerTodo() {
   detenerManual();
-  cancelarDestino();
 }
 
 /* remoto = el aviso vino del servidor (otro dispositivo): no hay que reenviarlo */

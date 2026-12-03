@@ -16,8 +16,7 @@ export const CONFIG = {
 export const RITMO = {
   esperaRepeticion: 450,  // ms que hay que mantener pulsado antes de repetir
   repeticion:       160,  // ms entre paso y paso mientras se mantiene
-  repeticionAltura:  70,
-  automatico:        90   // ms entre paso y paso al usar "Ir a" o "Plano"
+  repeticionAltura:  70
 };
 
 /* Angulo del sensor en pantalla. paso: de 5 en 5 grados (margen de error del sensor, 01-12).

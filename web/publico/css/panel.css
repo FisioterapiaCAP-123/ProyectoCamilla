@@ -6,9 +6,11 @@
 .perfil-chip{min-height:40px;max-width:100%}
 .perfil-nombre{max-width:170px}
 .perfil-rol{font-size:.68rem;letter-spacing:.08em}
-/* En celulares angostos Bloquear y Salir quedan solo con icono (el texto se sigue leyendo en voz) */
+/* En celulares angostos los botones del encabezado quedan solo con icono (el texto se sigue leyendo en voz)
+   y mas juntos: asi el perfil y los cuatro botones caben en una linea */
 @media (max-width:420px){
   .texto-boton{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .encabezado{column-gap:.5rem!important}
 }
 
 /* --- Barra de quien tiene el control --- */

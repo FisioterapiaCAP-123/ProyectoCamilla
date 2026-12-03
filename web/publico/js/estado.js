@@ -5,11 +5,11 @@ export const panel = {
      Los angulos reales llegan con la primera consulta al servidor. */
   valor: { altura: 50, cabeza: 0, piernas: 0 },
   manual: null,       // { seccion, dir, esperaId, repeticionId }
-  destino: null,      // { altura, cabeza, piernas, nombre, timerId }
   paro: false,
   bloqueo: false,
   pestana: 'control',
   modalActivo: null,
+  apagando: 0,       // Date.now() de cuando se vio que la Raspberry se esta apagando (0 = no)
   hardware: { conectado: true, secciones: ['altura', 'cabeza', 'piernas'] },   // lo actualiza el servidor
   /* Sensores de angulo (MPU6050) que informa el ESP32: {piernas: {angulo: 12.5|null,
      estado: 'ok'|'falla'|'sincal'|'plano'|'poco'}}. Sin entrada = esa seccion no tiene sensor. */
@@ -60,7 +60,6 @@ export function conSensor(seccion) {
 }
 
 export function estaMoviendo(seccion) {
-  const { manual, destino, valor } = panel;
-  return Boolean((manual && manual.seccion === seccion) ||
-                 (destino && destino[seccion] !== null && destino[seccion] !== valor[seccion]));
+  const { manual } = panel;
+  return Boolean(manual && manual.seccion === seccion);
 }

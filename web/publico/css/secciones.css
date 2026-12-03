@@ -15,8 +15,6 @@
   font-variant-numeric:tabular-nums;
 }
 .cifra .unidad{font-size:.4em;margin-left:.08em;letter-spacing:0}
-.dato-destino{font-size:1.05rem}
-.campo-angulo{font-size:1.15rem}
 
 /* Riel de recorrido. No usa .progress de Bootstrap porque el relleno
    crece desde el cero, que puede estar en medio de la escala. */

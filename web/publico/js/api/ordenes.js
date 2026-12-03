@@ -38,6 +38,9 @@ export const SERVIDOR = {
   // POST /api/logout          libera el control si lo tenia
   logout() { return enviar('/api/logout'); },
 
+  // POST /api/apagar          apaga la Raspberry (quien tiene el control o un administrador)
+  apagar() { return enviar('/api/apagar'); },
+
   // POST /api/mover {seccion, dir}         arranca el motor
   // Se repite mientras se mantiene el boton: si deja de llegar (WiFi caido,
   // pagina cerrada) el servidor para el motor solo en 1 s.

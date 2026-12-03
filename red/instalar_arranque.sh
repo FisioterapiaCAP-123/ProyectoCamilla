@@ -2,6 +2,7 @@
 # Arranque automatico: al encender la Raspberry se encienden solas la red WiFi
 # "Camilla" y la pagina, sin iniciar sesion ni escribir claves.
 # Si alguna se cae, systemd la vuelve a encender en unos segundos.
+# Tambien da el permiso para el boton Apagar de la pagina (apaga la Raspberry).
 #
 #   sudo ./instalar_arranque.sh           instala y deja activado el arranque automatico
 #   sudo ./instalar_arranque.sh quitar    lo desactiva y vuelve todo a internet
@@ -26,6 +27,7 @@ UNIDADES=/etc/systemd/system
 if [ "$1" = "quitar" ]; then
     systemctl disable --now camilla-pagina.service camilla-red.service 2>/dev/null || true
     rm -f "$UNIDADES/camilla-pagina.service" "$UNIDADES/camilla-red.service" /usr/local/sbin/camilla-red
+    rm -f /etc/sudoers.d/camilla-apagar
     systemctl daemon-reload
     echo "Listo: ya no arranca sola. La Raspberry vuelve a conectarse a internet."
     echo "Para encender a mano, como antes:  ./encender_red.sh"
@@ -78,6 +80,16 @@ WantedBy=multi-user.target
 EOF
 
 usermod -aG dialout "$USUARIO"  # permiso para hablar con el ESP32 por USB
+
+# Boton Apagar de la pagina: la pagina puede apagar la Raspberry (solo esa orden, sin clave)
+echo "$USUARIO ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff" > /etc/sudoers.d/camilla-apagar.tmp
+chmod 440 /etc/sudoers.d/camilla-apagar.tmp
+if visudo -cf /etc/sudoers.d/camilla-apagar.tmp >/dev/null; then
+    mv /etc/sudoers.d/camilla-apagar.tmp /etc/sudoers.d/camilla-apagar
+else
+    rm -f /etc/sudoers.d/camilla-apagar.tmp
+    echo "Aviso: no se pudo dar el permiso de apagar (el boton Apagar no funcionara)"
+fi
 systemctl daemon-reload
 systemctl enable camilla-red.service camilla-pagina.service
 

@@ -2,6 +2,7 @@ import collections
 import json
 import re
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -76,6 +77,9 @@ AVISOS_CIERRE = {
 }
 
 LARGO_JSON = 4096  # bytes que se aceptan en una peticion
+# Boton Apagar: systemctl con sudo sin clave, solo para esta orden (lo permite red/instalar_arranque.sh)
+APAGAR = ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]
+APAGAR_ESPERA_CENTRO = 20  # segundos que se espera a que la altura llegue al centro antes de apagar
 LARGO_EXCEL = 64 * 1024  # la descarga de Excel manda la lista de registros que se ven (hasta ~9000)
 
 SILENCIO = ("/api/estado", "/api/mover", "/api/depuracion", "/vendor/", "/css/", "/js/")  # se piden muy seguido: no se anotan en el registro
@@ -113,6 +117,7 @@ class Camilla:
         self.movio_altura = None  # usuario que movio la altura por ultima vez con un boton (para saber si calibra)
         self.volviendo = None  # {"desde", "pasos", "inicio", "visto", "avisado"} mientras la altura vuelve sola al centro
         self.hardware = hardware.Simulador()  # al arrancar, servidor.py pone aqui el ESP32
+        self.apagando = False  # se toco Apagar: no se mueve nada y la Raspberry se apaga
 
     # ---------- sesiones ----------
     def entrar(self, perfil, huella_llave=None, con_clave=True, pin=False):
@@ -252,7 +257,7 @@ class Camilla:
 
     def mover(self, usuario, seccion, direccion):
         """Arranca un motor continuo. La pagina repite la orden mientras se mantiene el boton."""
-        if not self.puede_mover(usuario, seccion):
+        if self.apagando or not self.puede_mover(usuario, seccion):
             return False, None  # se descarta en silencio
         if seccion != "altura" and self.altura_debe_volver():
             # El anillo de la altura puede estar apretando un boton de la camilla: primero vuelve al
@@ -270,6 +275,43 @@ class Camilla:
         self.motor = {"seccion": seccion, "dir": direccion, "visto": time.monotonic()}
         self.hardware.mover(seccion, direccion)
         return True, None
+
+    def apagar(self, sesion):
+        """Boton Apagar: para los motores, espera a que la altura llegue al centro (para que el anillo
+        no deje un boton de la camilla apretado) y apaga la Raspberry con systemctl. systemd cierra
+        el servidor y escribe todo en la memoria antes de cortar: no se pierde nada."""
+        if sesion["usuario"] != self.titular and sesion["rol"] not in basedatos.ADMINS:
+            return False, "Solo quien tiene el control o un administrador puede apagar el sistema."
+        if self.apagando:
+            return True, None
+        if self.hardware.simulado or not en_raspberry():  # PC o simulador: se ve el aviso, pero no se apaga nada
+            self.parar_motores(f"{sesion['usuario']} apago la camilla (simulado)")
+            anotar(f"{sesion['usuario']} apago la camilla (simulado: no se apaga)")
+            return True, "simulador"
+        if subprocess.run(["sudo", "-n", "-l"] + APAGAR[2:], capture_output=True).returncode != 0:
+            return False, "Falta el permiso para apagar. En la Raspberry: cd red && sudo ./instalar_arranque.sh"
+        self.parar_motores(f"{sesion['usuario']} apago la camilla")
+        self.apagando = True
+        anotar(f"{sesion['usuario']} apago la camilla")
+        threading.Thread(target=self.terminar_apagado, daemon=True).start()
+        return True, None
+
+    def terminar_apagado(self):
+        limite = time.monotonic() + APAGAR_ESPERA_CENTRO
+        while time.monotonic() < limite:
+            with candado:
+                listo = not self.volviendo and not self.altura_debe_volver()
+            if listo:
+                break
+            time.sleep(0.2)
+        else:
+            anotar("la altura no llego al centro: se apaga igual")
+        time.sleep(1)  # que las paginas alcancen a ver el aviso
+        resultado = subprocess.run(APAGAR, capture_output=True, text=True)
+        if resultado.returncode != 0:
+            anotar(f"no se pudo apagar: {resultado.stderr.strip()[:200]}")
+            with candado:
+                self.apagando = False
 
     def detener(self, usuario, seccion):
         if usuario == self.titular and self.motor and self.motor["seccion"] == seccion:
@@ -442,6 +484,7 @@ class Camilla:
             "rol": sesion["rol"] if sesion else None,
             "control": self.control(),
             "paro": self.paro,
+            "apagando": self.apagando,
             "simulacion": self.hardware.simulado,
             "hardware": equipo,
             # el pedido de control solo le llega a quien tiene el control
@@ -575,7 +618,16 @@ ACCIONES = {
     "/api/calibrar": accion_calibrar,
     "/api/altura": accion_altura,
     "/api/detener": accion_detener,
+    "/api/apagar": lambda c, d, s, t: c.apagar(s),
 }
+
+
+def en_raspberry():
+    """El boton Apagar nunca apaga una PC: solo la Raspberry."""
+    try:
+        return "Raspberry Pi" in Path("/proc/device-tree/model").read_text(errors="ignore")
+    except OSError:
+        return False
 
 
 def es_id(valor):

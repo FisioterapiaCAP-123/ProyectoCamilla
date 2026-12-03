@@ -2,7 +2,7 @@
 import { guardarToken, leerLlave } from './api/cliente.js';
 import { SERVIDOR } from './api/ordenes.js';
 import { activarParo, detenerTodo, liberarParo } from './camilla/movimiento.js';
-import { CONFIG, SUFIJO } from './config.js';
+import { CONFIG } from './config.js';
 import { aplicarAngulos } from './camilla/telemetria.js';
 import { control, panel, sesion } from './estado.js';
 import { abrirModal, cerrarModal } from './ui/modales.js';
@@ -13,6 +13,7 @@ import { aplicarControl, atenderSolicitud, resolverSolicitud } from './vistas/ce
 import { aplicarRol } from './vistas/pestanas.js';
 import { actualizarRegistros } from './vistas/pin.js';
 import { avisoLogin } from './vistas/acceso.js';
+import { cancelarApagando, mostrarApagando } from './vistas/apagar.js';
 import { entrarAlPanel, reanudarEquipo, sesionTerminada } from './vistas/sesion.js';
 
 const ECO_MS = 1500;   // tras pulsar el paro se ignora lo que diga el servidor, que aun no lo refleja
@@ -48,6 +49,8 @@ export function recibir(e) {
     else liberarParo(true);
   }
   if (vistaPanel.hidden) return;
+  if (e.apagando) mostrarApagando();   // tambien si otro equipo apago la camilla
+  else cancelarApagando();             // no se pudo apagar: la camilla sigue
 
   // Si el ESP32 se desconecta, el panel lo muestra y deja de permitir el movimiento
   if (e.hardware) {
@@ -118,7 +121,7 @@ function recibirCalibracion(avisos) {
 }
 
 /* Rango calibrado de cada sensor (del punto mas bajo al mas alto de su tabla): pasa a ser el
-   minimo y el maximo de la seccion en la barra, el dibujo y "Ir a". Sin rango, los de CONFIG. */
+   minimo y el maximo de la seccion en la barra y el dibujo. Sin rango, los de CONFIG. */
 function recibirRangos(rangos) {
   let cambio = false;
   ['cabeza', 'piernas'].forEach((s) => {
@@ -129,11 +132,6 @@ function recibirRangos(rangos) {
     if (c.min === r[0] && c.max === r[1]) return;
     c.min = r[0];
     c.max = r[1];
-    const campo = porId('campo' + SUFIJO[s]);
-    if (campo) {
-      campo.min = c.min;
-      campo.max = c.max;
-    }
     registrar(`← rango calibrado de ${s}: ${c.min}° a ${c.max}°`);
     cambio = true;
   });
@@ -167,6 +165,6 @@ export function caidaDeConexion() {
   control.conectado = false;
   detenerTodo();
   registrar('CONEXIÓN PERDIDA');
-  if (!vistaPanel.hidden) abrirModal('modalSinConexion');
+  if (!vistaPanel.hidden && !panel.apagando) abrirModal('modalSinConexion');   // apagando: se espera
   pintar();
 }

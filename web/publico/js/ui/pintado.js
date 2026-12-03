@@ -1,6 +1,6 @@
 /* Lleva el estado a la pantalla. Solo lee estado.js: nunca manda ordenes. */
 import { CONFIG, SECCIONES, SECCIONES_NUMERICAS, SUFIJO } from '../config.js';
-import { bloqueoAltura, conSensor, control, estaMoviendo, panel, puedeMover, sesion } from '../estado.js';
+import { bloqueoAltura, control, estaMoviendo, panel, puedeMover, sesion } from '../estado.js';
 import { conSigno, porId } from '../utilidades.js';
 import { pintarDibujo } from './dibujo.js';
 
@@ -12,7 +12,6 @@ const el = {
   cintaHardware: porId('cintaHardware'),
   btnParo:      porId('btnParo'),
   txtParo:      porId('txtParo'),
-  btnPlano:     porId('btnPlano'),
   btnBloqueo:   porId('btnBloqueo'),
   txtBloqueo:   porId('txtBloqueo'),
   anuncio:      porId('anuncio'),
@@ -47,7 +46,7 @@ function pintarRiel(seccion) {
 
 function pintarSeccion(seccion) {
   const suf = SUFIJO[seccion];
-  const { destino, valor, hardware } = panel;
+  const { valor, hardware } = panel;
   porId('tarjeta' + suf).classList.toggle('en-movimiento', estaMoviendo(seccion));
   porId('sinActuador' + suf).classList.toggle('d-none', !hardware.conectado || hardware.secciones.includes(seccion));
   if (seccion === 'altura') {   // sin riel ni numero: su modo y, para el desarrollador, sus pasos
@@ -56,7 +55,6 @@ function pintarSeccion(seccion) {
   }
   pintarRiel(seccion);
   porId('val' + suf).textContent = conSigno(valor[seccion]);
-  porId('obj' + suf).textContent = (destino && destino[seccion] !== null) ? conSigno(destino[seccion]) + '°' : '—';
   pintarSensor(seccion);
 }
 
@@ -180,7 +178,7 @@ function pintarAltura() {
 }
 
 function pintarEstado() {
-  const { paro, bloqueo, manual, destino } = panel;
+  const { paro, bloqueo, manual } = panel;
   let tono = 'listo';
   let texto = 'Listo';
   if (paro)                    { tono = 'alerta';     texto = 'Paro de emergencia'; }
@@ -189,14 +187,12 @@ function pintarEstado() {
   else if (bloqueo)            { tono = 'alerta';     texto = 'Controles bloqueados'; }
   else if (!control.soyYo)     { tono = 'listo';      texto = 'Solo lectura'; }
   else if (manual)             { tono = 'movimiento'; texto = CONFIG[manual.seccion].etiqueta + (manual.dir > 0 ? ' ↑ subiendo' : ' ↓ bajando'); }
-  else if (destino)            { tono = 'movimiento'; texto = 'Ajustando a ' + destino.nombre; }
   if (el.estado.dataset.tono !== tono) el.estado.dataset.tono = tono;
   if (el.estadoTexto.textContent !== texto) el.estadoTexto.textContent = texto;
 }
 
 function pintarBotones() {
   const { paro, bloqueo, manual, valor } = panel;
-  const habilitado = puedeMover();
   document.querySelectorAll('.btn-mover').forEach((boton) => {
     const seccion = boton.dataset.seccion;
     const dir = parseInt(boton.dataset.dir, 10);
@@ -205,12 +201,6 @@ function pintarBotones() {
     boton.disabled = !puedeMover(seccion) || enLimite;
     boton.classList.toggle('presionado', Boolean(manual && manual.seccion === seccion && manual.dir === dir));
   });
-  SECCIONES_NUMERICAS.forEach((seccion) => {
-    /* "Ir a" no mueve motores: con sensor real no se ofrece */
-    porId('ir' + SUFIJO[seccion]).disabled = !puedeMover(seccion) || conSensor(seccion);
-    porId('campo' + SUFIJO[seccion]).disabled = !puedeMover(seccion) || conSensor(seccion);
-  });
-  el.btnPlano.disabled = !habilitado;
   /* Bloquear es una accion de quien opera; sin el control no tiene sentido.
      El PARO queda fuera de esta regla a proposito: nunca se deshabilita. */
   el.btnBloqueo.disabled = !control.soyYo || !control.conectado;

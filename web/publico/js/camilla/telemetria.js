@@ -2,7 +2,7 @@
 import { ANGULO_SENSOR } from '../config.js';
 import { panel } from '../estado.js';
 import { pintar } from '../ui/pintado.js';
-import { activarParo, irA } from './movimiento.js';
+import { activarParo } from './movimiento.js';
 
 /* Angulos reales de los sensores: {cabeza: 32.4, piernas: 14.1}. Solo traen las secciones
    con sensor calibrado; las demas siguen con la estimacion de la pagina. Se muestra el valor
@@ -28,5 +28,5 @@ function estadoPublico() {
 }
 
 export function exponerApi() {
-  window.camilla = { aplicarAngulos, estado: estadoPublico, irA, paro: activarParo };
+  window.camilla = { aplicarAngulos, estado: estadoPublico, paro: activarParo };
 }
