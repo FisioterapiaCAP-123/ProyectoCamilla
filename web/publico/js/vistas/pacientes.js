@@ -41,6 +41,7 @@ let enFicha = null;    // paciente que muestra la ficha de solo lectura
 let panelFormulario = null;   // bootstrap.Offcanvas del formulario
 let original = '';           // lo que tenia el formulario al abrirse (para avisar si hay cambios sin guardar)
 let cerrarSinPreguntar = false;
+let porAbrir;                // registro pedido mientras el panel aun se cerraba (undefined = ninguno)
 
 /* ---------- formatos ---------- */
 const dos = (n) => String(n).padStart(2, '0');
@@ -381,7 +382,12 @@ function llenarFormulario(p) {
   original = fotoFormulario();
 }
 
+/* Si el panel aun se esta cerrando, espera: al terminar de cerrarse se vacia, y vaciaria tambien este registro */
 function abrirFormulario(p) {
+  if (porId('panelPaciente').classList.contains('hiding')) {
+    porAbrir = p;
+    return;
+  }
   llenarFormulario(p);
   panelFormulario.show();
 }
@@ -481,6 +487,7 @@ export function olvidarPacientes() {
   buscador.value = '';
   porId('listaFisios').innerHTML = '';
   porId('fichaCuerpo').innerHTML = '';
+  porAbrir = undefined;
   cerrarFormulario();
   llenarFormulario(null);
 }
@@ -492,6 +499,11 @@ export function iniciarPacientes() {
   nodoPanel.addEventListener('hidden.bs.offcanvas', () => {
     cerrarSinPreguntar = false;
     llenarFormulario(null);   // que no queden datos del paciente en el panel cerrado
+    if (porAbrir !== undefined) {
+      const p = porAbrir;
+      porAbrir = undefined;
+      abrirFormulario(p);
+    }
   });
   opcionesCita();
   llenarFormulario(null);

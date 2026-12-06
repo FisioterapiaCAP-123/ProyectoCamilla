@@ -4,11 +4,20 @@ import { porId } from '../utilidades.js';
 import { pintarParoFlotante } from './pintado.js';
 
 const MODALES = {};
+const abriendo = new Set();   // modales a media animacion de abrir: Bootstrap ignora hide() hasta que terminan
 let cuentaId = null;
 let alConfirmar = null;
 
+/* Si aun se esta abriendo, se cierra al terminar de abrirse (salvo que lo hayan vuelto a pedir) */
+function ocultar(id) {
+  if (!abriendo.has(id)) return MODALES[id].hide();
+  porId(id).addEventListener('shown.bs.modal', () => {
+    if (panel.modalActivo !== id) MODALES[id].hide();
+  }, { once: true });
+}
+
 export function abrirModal(id) {
-  if (panel.modalActivo && panel.modalActivo !== id) MODALES[panel.modalActivo].hide();
+  if (panel.modalActivo && panel.modalActivo !== id) ocultar(panel.modalActivo);
   panel.modalActivo = id;
   MODALES[id].show();
   pintarParoFlotante();
@@ -16,8 +25,9 @@ export function abrirModal(id) {
 
 export function cerrarModal() {
   if (!panel.modalActivo) return;
-  MODALES[panel.modalActivo].hide();
+  const id = panel.modalActivo;
   panel.modalActivo = null;
+  ocultar(id);
   detenerCuenta();
   pintarParoFlotante();
 }
@@ -66,7 +76,10 @@ export function confirmar(titulo, texto, boton, peligro, accion) {
 export function iniciarModales() {
   document.querySelectorAll('.modal').forEach((nodo) => {
     MODALES[nodo.id] = new bootstrap.Modal(nodo, { backdrop: 'static', keyboard: false });
+    nodo.addEventListener('show.bs.modal', () => abriendo.add(nodo.id));
+    nodo.addEventListener('shown.bs.modal', () => abriendo.delete(nodo.id));
     nodo.addEventListener('hidden.bs.modal', () => {
+      abriendo.delete(nodo.id);
       if (panel.modalActivo === nodo.id) {
         panel.modalActivo = null;
         detenerCuenta();
