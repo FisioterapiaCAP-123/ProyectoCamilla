@@ -9,5 +9,8 @@ Para cambiar un manual basta con reemplazar el archivo con el mismo nombre;
 no hay que reiniciar el servidor. Si falta uno, la pagina avisa
 "Ese manual todavia no esta disponible".
 
-Esta carpeta se sube al repositorio, que es publico: los PDF no deben
-llevar la clave del WiFi ni datos de pacientes.
+Los PDF NO se suben al repositorio (es publico y el manual de usuario lleva
+la clave del WiFi): .gitignore los deja fuera. Se copian a mano a la Raspberry,
+a esta misma carpeta, por USB o con scp:
+
+  scp web/manuales/*.pdf diegocardona@IP_DE_LA_RASPBERRY:Desktop/Camilla/web/manuales/

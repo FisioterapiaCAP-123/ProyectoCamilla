@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 web/camilla.db*
 web/rangos_sensores.json*
+web/manuales/*.pdf
