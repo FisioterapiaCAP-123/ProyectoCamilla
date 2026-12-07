@@ -190,7 +190,7 @@ Rol administrador.
 
 | Ruta | Cuerpo | Respuesta correcta |
 |---|---|---|
-| `/api/pacientes/lista` | `{}` | `{"ok": true, "pacientes": [{id, nombres, apellidos, sexo, nacimiento, dpi, carne, telefono, correo, emergencia_nombre, emergencia_telefono, estatura, peso, fisioterapeuta, diagnostico, dolor, proxima_cita, notas, creado, creado_por}]}`, del más reciente al más antiguo. Un campo vacío llega como `null` |
+| `/api/pacientes/lista` | `{}` | `{"ok": true, "pacientes": [{id, nombres, apellidos, sexo, nacimiento, dpi, carne, lugar_origen, telefono, correo, emergencia_nombre, emergencia_telefono, estatura, peso, fisioterapeuta, diagnostico, dolor, proxima_cita, notas, creado, creado_por}]}`, del más reciente al más antiguo. Un campo vacío llega como `null` |
 | `/api/pacientes/guardar` | `{id, ...campos}`; `id: null` crea uno nuevo. Todos los campos son opcionales | `{"ok": true, "id": n}` |
 | `/api/pacientes/borrar` | `{id}` | `{"ok": true}` |
 | `/api/pacientes/borrar-varios` | `{ids: [n, ...]}` | `{"ok": true, "borrados": n}`. Antes copia la base de datos en la Raspberry |
@@ -383,6 +383,7 @@ CREATE TABLE IF NOT EXISTS pacientes (
     nacimiento          TEXT,     -- AAAA-MM-DD
     dpi                 TEXT,     -- 13 dígitos, sin espacios
     carne               TEXT,
+    lugar_origen        TEXT,
     telefono            TEXT,     -- 8 dígitos, sin espacios
     correo              TEXT,
     emergencia_nombre   TEXT,
@@ -403,6 +404,7 @@ CREATE TABLE IF NOT EXISTS pacientes (
 - `creado_por` guarda el usuario como texto, sin relación con la tabla `usuarios`.
 - Los campos del paciente son todos opcionales: vacío es `NULL`.
 - Una base creada antes del 12-11 tenía `pacientes` con solo `nombre` y `edad`. `migrar_pacientes` la rehace sola al arrancar el servidor: parte el nombre en `nombres` y `apellidos` (con 4 palabras o más, las dos primeras son nombres; si no, solo la primera) y pasa la edad a `notas` (`Edad al registrarlo: N años`).
+- Una base creada antes del 06-12 no tenía `lugar_origen`. `iniciar()` agrega la columna sola al arrancar el servidor (`ALTER TABLE`), sin tocar los registros: en los que ya existían queda vacío.
 - La página guarda la hora en 24 horas y la muestra con AM y PM. La pide con tres listas (hora de 1 a 12, minutos de 5 en 5, AM o PM).
 
 **Contraseñas.** `clave` guarda en hexadecimal el resultado de PBKDF2-HMAC-SHA256 con 300 000 iteraciones. `sal` son 16 bytes aleatorios por perfil. La comparación usa `hmac.compare_digest`. Si el usuario no existe se hace el mismo cálculo, para que el tiempo de respuesta no revele si existe.
@@ -418,7 +420,7 @@ Las reglas de perfiles están en `web/basedatos.py` y repetidas en `web/publico/
 | `clave` | 6 a 100 letras o números | `[A-Za-z0-9]*`, largo de 6 a 100 |
 | Campos del paciente | Todos opcionales, pero al menos uno lleno | Las reglas de abajo se aplican solo si el campo trae algo |
 | `nombres`, `apellidos` | Texto libre, cortado a 60 | |
-| `emergencia_nombre`, `fisioterapeuta` | Texto libre, cortado a 80 | |
+| `lugar_origen`, `emergencia_nombre`, `fisioterapeuta` | Texto libre, cortado a 80 | |
 | `sexo` | `F` o `M` | |
 | `nacimiento` | Fecha real, no futura, de hace 120 años o menos | `AAAA-MM-DD` |
 | `dpi` | 13 dígitos; se aceptan espacios y guiones al escribirlo | `\d{13}` |

@@ -340,7 +340,7 @@ function datoFicha({ rotulo, texto, html, ancho }) {
   const valor = html || (texto ? esc(texto) : VACIO);
   return `<div class="${ancho ? 'col-12' : 'col-sm-6'}">` +
     `<dt class="tipo-titulo text-uppercase fw-semibold small text-body-secondary mb-1">${rotulo}</dt>` +
-    `<dd class="mb-0${ancho ? ' texto-parrafos' : ''}">${valor}</dd></div>`;
+    `<dd class="mb-0 text-break${ancho ? ' texto-parrafos' : ''}">${valor}</dd></div>`;   // text-break: un texto largo sin espacios no se sale
 }
 
 function seccionFicha(titulo, datos) {
@@ -361,7 +361,8 @@ function abrirFicha(p) {
       { rotulo: 'Fecha de nacimiento', texto: p.nacimiento && formatoFecha(p.nacimiento) },
       { rotulo: 'Sexo', texto: SEXOS[p.sexo] },
       { rotulo: 'DPI', texto: p.dpi && formatoDpi(p.dpi) },
-      { rotulo: 'Carné', texto: p.carne }
+      { rotulo: 'Carné', texto: p.carne },
+      { rotulo: 'Lugar de origen', texto: p.lugar_origen }
     ]) +
     seccionFicha('Contacto', [
       { rotulo: 'Teléfono', texto: p.telefono && formatoTelefono(p.telefono) },

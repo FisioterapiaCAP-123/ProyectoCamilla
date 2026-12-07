@@ -27,6 +27,8 @@ APELLIDOS = ["López", "García", "Pérez", "Hernández", "González", "Rodrígu
              "Castillo", "Ramírez", "Reyes", "Juárez", "Orellana", "Barrios", "Cifuentes", "Sandoval",
              "Pineda", "Recinos", "Ajú", "Xicará", "Cumes", "Monzón", "Estrada", "Velásquez", "Girón"]
 FISIOTERAPEUTAS = ["Lcda. Andrea Morales", "Lic. José Pablo Cifuentes", "Lcda. Karla Recinos", "Lic. Diego Estrada"]
+LUGARES = ["Ciudad de Guatemala", "Mixco, Guatemala", "Villa Nueva, Guatemala", "Antigua Guatemala, Sacatepéquez",
+           "Escuintla", "Quetzaltenango", "Cobán, Alta Verapaz", "Chimaltenango", "Huehuetenango", "Jutiapa"]
 DOMINIOS = ["gmail.com", "gmail.com", "hotmail.com", "outlook.com", "yahoo.com"]
 DEPARTAMENTOS = ["0101", "0101", "0108", "0115", "0301", "0501", "0901"]  # codigo de depto. y municipio del DPI
 
@@ -141,6 +143,7 @@ def paciente(azar, anos, diagnosticos, parentescos, notas):
         "nacimiento": nacio.isoformat(),
         "dpi": dpi(azar),
         "carne": f"{azar.randint(2019, 2024)}{azar.randint(10000, 99999)}" if estudiante else None,
+        "lugar_origen": azar.choice(LUGARES) if azar.random() < 0.9 else None,
         "telefono": telefono(azar),
         "correo": correo(azar, nombres, apellidos) if azar.random() < 0.85 else None,
         "emergencia_nombre": emergencia(azar, apellidos, parentesco) if azar.random() < 0.9 else None,

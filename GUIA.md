@@ -317,7 +317,7 @@ El control pertenece a una persona (su perfil), no a un dispositivo. Quien lo ti
 
 ### 7.7 Registros de pacientes
 
-- Cada registro tiene **datos personales** (nombres, apellidos, sexo, fecha de nacimiento, DPI de 13 números y carné), **contacto** (teléfono de 8 números, correo, contacto de emergencia y su teléfono), **medidas** (estatura en metros y peso en libras) y **atención** (fisioterapeuta responsable, diagnóstico, dolor de 0 a 10 en la escala EVA, próxima cita y notas). Todos son opcionales, pero hay que llenar al menos uno. También se guardan la fecha y el usuario que lo agregó.
+- Cada registro tiene **datos personales** (nombres, apellidos, sexo, fecha de nacimiento, DPI de 13 números, carné y lugar de origen), **contacto** (teléfono de 8 números, correo, contacto de emergencia y su teléfono), **medidas** (estatura en metros y peso en libras) y **atención** (fisioterapeuta responsable, diagnóstico, dolor de 0 a 10 en la escala EVA, próxima cita y notas). Todos son opcionales, pero hay que llenar al menos uno. También se guardan la fecha y el usuario que lo agregó.
 - La tabla ordena por apellido y muestra "Apellidos, Nombres", DPI y carné, la edad calculada con la fecha de nacimiento, el teléfono y la próxima cita con AM y PM. Una cita que ya pasó sale en gris. El buscador busca por nombre, DPI, carné o teléfono. Los demás datos se ven al editar.
 - El campo de fisioterapeuta sugiere los perfiles activos, pero acepta cualquier nombre.
 - En la pestaña **Registros** la tabla ocupa todo el ancho. Tocar un paciente abre su **ficha** de solo lectura, con un botón para editarla.

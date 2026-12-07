@@ -56,6 +56,7 @@ COLUMNAS = [
     ("Edad", 7, ENTERO, lambda p, hoy: edad(p["nacimiento"], hoy)),
     ("DPI", 17, TEXTO, lambda p, hoy: p["dpi"] and agrupar(p["dpi"], (4, 5, 4))),
     ("Carné", 12, TEXTO, lambda p, hoy: p["carne"]),
+    ("Lugar de origen", 24, TEXTO, lambda p, hoy: p["lugar_origen"]),
     ("Teléfono", 11, TEXTO, lambda p, hoy: p["telefono"] and agrupar(p["telefono"], (4, 4))),
     ("Correo", 26, TEXTO, lambda p, hoy: p["correo"]),
     ("Contacto de emergencia", 24, TEXTO, lambda p, hoy: p["emergencia_nombre"]),

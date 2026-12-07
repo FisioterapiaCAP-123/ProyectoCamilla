@@ -3,9 +3,9 @@ import { descargar, llamar } from './cliente.js';
 
 export const ADMIN = {
   // POST /api/pacientes/lista            -> {ok, pacientes:[{id, ...campos, creado, creado_por}], borrador: true|false}
-  //   campos (todos opcionales, null si vacio): nombres, apellidos, sexo, nacimiento, dpi, carne, telefono,
-  //   correo, emergencia_nombre, emergencia_telefono, estatura (m), peso (lb), fisioterapeuta, diagnostico,
-  //   dolor (0-10), proxima_cita ("AAAA-MM-DD HH:MM", 24 h), notas
+  //   campos (todos opcionales, null si vacio): nombres, apellidos, sexo, nacimiento, dpi, carne, lugar_origen,
+  //   telefono, correo, emergencia_nombre, emergencia_telefono, estatura (m), peso (lb), fisioterapeuta,
+  //   diagnostico, dolor (0-10), proxima_cita ("AAAA-MM-DD HH:MM", 24 h), notas
   pacientes() { return llamar('/api/pacientes/lista'); },
   // POST /api/pacientes/guardar {id|null, ...campos}   id null = registro nuevo
   guardarPaciente(paciente) { return llamar('/api/pacientes/guardar', paciente); },

@@ -42,7 +42,7 @@ CLAVE_MINIMA = 6
 EDAD_MAXIMA = 120  # anos: limita la fecha de nacimiento
 
 # Reglas de los campos del paciente. Iguales en vistas/pacientes.js
-TEXTOS = {"nombres": 60, "apellidos": 60, "carne": 20, "correo": 100,
+TEXTOS = {"nombres": 60, "apellidos": 60, "carne": 20, "lugar_origen": 80, "correo": 100,
           "emergencia_nombre": 80, "fisioterapeuta": 80}  # largo maximo
 PARRAFOS = {"diagnostico": 1000, "notas": 2000}  # respetan los saltos de linea
 TELEFONOS = ("telefono", "emergencia_telefono")  # 8 numeros de Guatemala
@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS pacientes (
     nacimiento          TEXT,     -- AAAA-MM-DD
     dpi                 TEXT,     -- 13 numeros
     carne               TEXT,
+    lugar_origen        TEXT,
     telefono            TEXT,     -- 8 numeros
     correo              TEXT,
     emergencia_nombre   TEXT,
@@ -111,9 +112,9 @@ CREATE TABLE IF NOT EXISTS borradores (
     guardado   TEXT NOT NULL
 );"""
 # Columnas que llena el formulario. Nombres fijos: nunca vienen del usuario
-CAMPOS_PACIENTE = ("nombres", "apellidos", "sexo", "nacimiento", "dpi", "carne", "telefono", "correo",
-                   "emergencia_nombre", "emergencia_telefono", "estatura", "peso", "fisioterapeuta",
-                   "diagnostico", "dolor", "proxima_cita", "notas")
+CAMPOS_PACIENTE = ("nombres", "apellidos", "sexo", "nacimiento", "dpi", "carne", "lugar_origen",
+                   "telefono", "correo", "emergencia_nombre", "emergencia_telefono", "estatura", "peso",
+                   "fisioterapeuta", "diagnostico", "dolor", "proxima_cita", "notas")
 # Lo que guarda un borrador: los mismos campos, con la cita en sus cuatro controles
 CAMPOS_BORRADOR = tuple(c for c in CAMPOS_PACIENTE if c != "proxima_cita") + (
     "cita_fecha", "cita_hora", "cita_minuto", "cita_periodo")
@@ -132,6 +133,9 @@ def iniciar():
         con.executescript(TABLAS)
     with closing(abrir()) as con:
         migrar_pacientes(con)
+    with closing(abrir()) as con, con:  # pacientes de antes del lugar de origen (06-12)
+        if "lugar_origen" not in {c["name"] for c in con.execute("PRAGMA table_info(pacientes)")}:
+            con.execute("ALTER TABLE pacientes ADD COLUMN lugar_origen TEXT")
     with closing(abrir()) as con, con:  # llaves de antes del PIN (23-11)
         columnas = {c["name"] for c in con.execute("PRAGMA table_info(llaves)")}
         for columna in ("pin", "pin_sal"):
