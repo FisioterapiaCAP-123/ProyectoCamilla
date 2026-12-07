@@ -12,6 +12,20 @@ const formRegistro = porId('formRegistro');
 const alerta = porId('loginAlerta');
 const btnIngresar = porId('btnIngresar');
 const btnRegistrar = porId('btnRegistrar');
+const casillaRecordar = porId('loginRecordar');
+const LLAVE_RECORDAR = 'recordar-equipo';   // este equipo entro la ultima vez con "Recordar este equipo"
+
+/* La casilla queda como se dejo la ultima vez que se entro en este equipo (tambien despues de "Salir") */
+function ponerRecordar() {
+  try { casillaRecordar.checked = localStorage.getItem(LLAVE_RECORDAR) === '1'; } catch (e) {}
+}
+
+function guardarRecordar(si) {
+  try {
+    if (si) localStorage.setItem(LLAVE_RECORDAR, '1');
+    else localStorage.removeItem(LLAVE_RECORDAR);
+  } catch (e) {}
+}
 const campoUsuario = porId('loginUsuario');
 const campoClave = porId('loginClave');
 const REGISTRO = {
@@ -43,6 +57,7 @@ function mostrarFormulario(cual) {
 export function reiniciarAcceso() {
   campoClave.value = '';
   campoClave.classList.remove('is-invalid');
+  ponerRecordar();
   mostrarFormulario('login');
 }
 
@@ -77,8 +92,10 @@ function iniciarSesion(e) {
   alerta.classList.add('d-none');
   ocupado(btnIngresar, 'Entrando...');
 
-  SERVIDOR.login(usuario, clave, porId('loginRecordar').checked).then((r) => {
+  const recordar = casillaRecordar.checked;
+  SERVIDOR.login(usuario, clave, recordar).then((r) => {
     ocupado(btnIngresar);
+    if (r && r.ok) guardarRecordar(recordar);
     if (r && r.ok) guardarLlave(r.llave);   // sin "recordar" no trae llave: se borra la vieja (el servidor ya la anulo)
     if (!r || !r.ok) {
       avisoLogin((r && r.mensaje) || 'Usuario o contraseña incorrectos.', 'error');
@@ -133,6 +150,7 @@ export function iniciarAcceso(funcionEntrar) {
   alEntrar = funcionEntrar;
   btnIngresar.dataset.texto = 'Ingresar';
   btnRegistrar.dataset.texto = 'Crear perfil';
+  ponerRecordar();
   porId('irRegistro').addEventListener('click', () => mostrarFormulario('registro'));
   porId('irLogin').addEventListener('click', () => mostrarFormulario('login'));
   porId('verClave').addEventListener('click', alternarVerClave);
