@@ -21,13 +21,23 @@
               id="btnNuevoPaciente">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
         Nuevo registro
+        <span class="badge rounded-pill text-bg-warning d-none" id="marcaBorrador">Borrador</span>
       </button>
+    </div>
+    <!-- Registros marcados con su casilla: se borran de una vez (vistas/pacientes.js) -->
+    <div class="d-flex align-items-center gap-2 flex-wrap px-3 py-2 border-bottom barra-seleccion d-none" id="barraSeleccion">
+      <span class="fw-semibold me-auto" id="cuentaSeleccion" aria-live="polite"></span>
+      <button type="button" class="btn btn-outline-secondary btn-sm tipo-titulo text-uppercase fw-semibold" id="btnQuitarSeleccion">Quitar selección</button>
+      <button type="button" class="btn btn-danger btn-sm tipo-titulo text-uppercase fw-semibold" id="btnBorrarSeleccion">Borrar seleccionados</button>
     </div>
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0 tabla-admin tabla-pacientes">
         <thead>
           <tr>
-            <th scope="col" class="ps-3">Paciente</th>
+            <th scope="col" class="ps-3 celda-marca">
+              <input type="checkbox" class="form-check-input marca-paciente" id="marcarTodos" aria-label="Seleccionar todos los registros que se ven">
+            </th>
+            <th scope="col">Paciente</th>
             <th scope="col">Edad</th>
             <th scope="col" class="d-none d-md-table-cell">Teléfono</th>
             <th scope="col" class="d-none d-lg-table-cell">Fisioterapeuta</th>
@@ -45,12 +55,15 @@
 </div>
 
 <!-- Formulario de paciente: panel que sale por la derecha (a pantalla completa en el celular).
-     Si tiene cambios sin guardar, cerrarlo pregunta antes (vistas/pacientes.js) -->
+     Al editar, cerrarlo con cambios sin guardar pregunta antes. Un registro nuevo se guarda solo
+     como borrador y sigue ahi al volver a abrirlo (vistas/pacientes.js) -->
 <div class="offcanvas offcanvas-end panel-paciente" tabindex="-1" id="panelPaciente" aria-labelledby="tituloPaciente">
   <div class="offcanvas-header border-bottom px-3 px-md-4 tarjeta-paciente">
     <div class="me-auto">
       <h2 class="tipo-titulo text-uppercase mb-0 titulo-admin" id="tituloPaciente">Nuevo registro</h2>
       <p class="small text-body-secondary mb-0">Todos los campos son opcionales.</p>
+      <!-- Solo en un registro nuevo: se guarda solo como borrador mientras se escribe -->
+      <p class="small fw-semibold text-body-secondary mb-0" id="pacBorrador" aria-live="polite"></p>
     </div>
     <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Cerrar"></button>
   </div>
@@ -211,7 +224,9 @@
 
           <div class="d-flex gap-2 flex-wrap">
             <button type="submit" class="btn btn-primary btn-lg flex-fill tipo-titulo text-uppercase fw-semibold btn-formulario" id="btnGuardarPaciente">Guardar</button>
-            <button type="button" class="btn btn-outline-secondary btn-lg flex-fill tipo-titulo text-uppercase fw-semibold btn-formulario btn-formulario-sec" data-bs-dismiss="offcanvas">Cancelar</button>
+            <!-- Limpiar: solo en un registro nuevo. Vacia el formulario y borra el borrador guardado -->
+            <button type="button" class="btn btn-outline-danger btn-lg flex-fill tipo-titulo text-uppercase fw-semibold btn-formulario btn-formulario-sec" id="btnLimpiarPaciente">Limpiar</button>
+            <button type="button" class="btn btn-outline-secondary btn-lg flex-fill tipo-titulo text-uppercase fw-semibold btn-formulario btn-formulario-sec" id="btnCerrarPaciente" data-bs-dismiss="offcanvas">Cancelar</button>
           </div>
         </form>
   </div>

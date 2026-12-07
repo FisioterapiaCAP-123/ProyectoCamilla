@@ -12,7 +12,7 @@ import { marcarCampo, ocupado } from '../ui/formularios.js';
 import { abrirModal, cerrarModal } from '../ui/modales.js';
 import { registrar } from '../ui/registro.js';
 import { porId } from '../utilidades.js';
-import { olvidarPacientes } from './pacientes.js';
+import { asegurarBorrador, olvidarPacientes } from './pacientes.js';
 import { olvidarUsuarios } from './usuarios.js';
 
 const CIERRE_MS = 30 * 60 * 1000;   // sin uso: se cierran (el servidor da 1 min mas)
@@ -78,7 +78,8 @@ export function pedirAcceso(continuar) {
 export function bloquear() {
   if (!pidePin() || !abierto) return;
   abierto = false;
-  llamar('/api/pin/cerrar').catch(() => {});
+  // Primero el registro nuevo que estuviera a medias: ya cerrado, el servidor no lo guardaria
+  asegurarBorrador().then(() => llamar('/api/pin/cerrar').catch(() => {}));
   olvidarPacientes();
   olvidarUsuarios();
   registrar('REGISTROS BLOQUEADOS');

@@ -21,6 +21,7 @@ Uso:
 import getpass
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import sqlite3
@@ -102,10 +103,20 @@ CREATE TABLE IF NOT EXISTS llaves (
     pin_sal    TEXT
 );"""
 LLAVE_DIAS = 30
+# El registro nuevo que un perfil dejo a medias: se guarda solo mientras escribe (vistas/pacientes.js)
+TABLAS += """
+CREATE TABLE IF NOT EXISTS borradores (
+    id_usuario INTEGER PRIMARY KEY,   -- uno por perfil
+    datos      TEXT NOT NULL,         -- JSON con lo escrito en el formulario, tal cual (sin revisar)
+    guardado   TEXT NOT NULL
+);"""
 # Columnas que llena el formulario. Nombres fijos: nunca vienen del usuario
 CAMPOS_PACIENTE = ("nombres", "apellidos", "sexo", "nacimiento", "dpi", "carne", "telefono", "correo",
                    "emergencia_nombre", "emergencia_telefono", "estatura", "peso", "fisioterapeuta",
                    "diagnostico", "dolor", "proxima_cita", "notas")
+# Lo que guarda un borrador: los mismos campos, con la cita en sus cuatro controles
+CAMPOS_BORRADOR = tuple(c for c in CAMPOS_PACIENTE if c != "proxima_cita") + (
+    "cita_fecha", "cita_hora", "cita_minuto", "cita_periodo")
 
 
 def abrir():
@@ -268,23 +279,31 @@ def cambiar_usuario(id_usuario, **campos):
 
 def borrar_todo_menos(id_usuario):
     """Boton del perfil Desarrollador: borra todos los pacientes y todos los perfiles menos el suyo.
-    Antes copia el archivo entero a camilla.db.respaldo-AAAA-MM-DD_HHMMSS (al lado, fuera de git).
+    Antes copia el archivo entero (respaldar).
     Devuelve (nombre del respaldo, pacientes borrados, ids de los perfiles borrados)."""
+    respaldo = respaldar()
+    with closing(abrir()) as con, con:
+        otros = [f["id"] for f in con.execute("SELECT id FROM usuarios WHERE id != ?", (id_usuario,))]
+        pacientes = con.execute("DELETE FROM pacientes").rowcount
+        con.execute("DELETE FROM borradores")  # tambien son datos de pacientes
+        con.execute("DELETE FROM llaves WHERE id_usuario != ?", (id_usuario,))
+        con.execute("DELETE FROM usuarios WHERE id != ?", (id_usuario,))
+    return respaldo, pacientes, otros
+
+
+def respaldar():
+    """Copia el archivo entero a camilla.db.respaldo-AAAA-MM-DD_HHMMSS (al lado, fuera de git). Devuelve su nombre."""
     respaldo = ARCHIVO.with_name(f"{ARCHIVO.name}.respaldo-{datetime.now():%Y-%m-%d_%H%M%S}")
     with closing(abrir()) as con, closing(sqlite3.connect(respaldo)) as copia:
         con.backup(copia)  # copia consistente aunque otra peticion este escribiendo
     respaldo.chmod(0o600)  # tiene datos de pacientes, igual que camilla.db
-    with closing(abrir()) as con, con:
-        otros = [f["id"] for f in con.execute("SELECT id FROM usuarios WHERE id != ?", (id_usuario,))]
-        pacientes = con.execute("DELETE FROM pacientes").rowcount
-        con.execute("DELETE FROM llaves WHERE id_usuario != ?", (id_usuario,))
-        con.execute("DELETE FROM usuarios WHERE id != ?", (id_usuario,))
-    return respaldo.name, pacientes, otros
+    return respaldo.name
 
 
 def borrar_usuario(id_usuario):
     with closing(abrir()) as con, con:
         con.execute("DELETE FROM llaves WHERE id_usuario = ?", (id_usuario,))
+        con.execute("DELETE FROM borradores WHERE id_usuario = ?", (id_usuario,))
         return con.execute("DELETE FROM usuarios WHERE id = ?", (id_usuario,)).rowcount == 1
 
 
@@ -432,6 +451,51 @@ def guardar_paciente(id_paciente, datos, quien):
 def borrar_paciente(id_paciente):
     with closing(abrir()) as con, con:
         return con.execute("DELETE FROM pacientes WHERE id = ?", (id_paciente,)).rowcount == 1
+
+
+def borrar_pacientes(ids):
+    """Varios registros a la vez, con copia previa del archivo. Devuelve (nombre del respaldo, borrados);
+    (None, 0) si ninguno existe."""
+    with closing(abrir()) as con:
+        existen = {f["id"] for f in con.execute("SELECT id FROM pacientes")}
+    ids = [i for i in dict.fromkeys(ids) if i in existen]
+    if not ids:
+        return None, 0
+    respaldo = respaldar()
+    with closing(abrir()) as con, con:
+        con.executemany("DELETE FROM pacientes WHERE id = ?", [(i,) for i in ids])
+    return respaldo, len(ids)
+
+
+# ---------- borrador del registro nuevo ----------
+def guardar_borrador(id_usuario, datos):
+    """Lo escrito en "Nuevo registro", tal cual (puede estar a medias). Vacio borra el borrador.
+    Devuelve cuando se guardo, o None si quedo vacio."""
+    limpio = {}
+    for campo in CAMPOS_BORRADOR:
+        valor = datos.get(campo)
+        if isinstance(valor, str) and valor:
+            limpio[campo] = valor[:PARRAFOS.get(campo) or TEXTOS.get(campo) or 40]
+    if not any(v.strip() for c, v in limpio.items() if c != "cita_minuto"):  # el minuto siempre trae "00"
+        borrar_borrador(id_usuario)
+        return None
+    guardado = ahora()
+    with closing(abrir()) as con, con:
+        con.execute("INSERT OR REPLACE INTO borradores (id_usuario, datos, guardado) VALUES (?, ?, ?)",
+                    (id_usuario, json.dumps(limpio, ensure_ascii=False), guardado))
+    return guardado
+
+
+def borrador(id_usuario):
+    """(datos, guardado) del borrador de ese perfil, o (None, None)."""
+    with closing(abrir()) as con:
+        fila = con.execute("SELECT datos, guardado FROM borradores WHERE id_usuario = ?", (id_usuario,)).fetchone()
+    return (json.loads(fila["datos"]), fila["guardado"]) if fila else (None, None)
+
+
+def borrar_borrador(id_usuario):
+    with closing(abrir()) as con, con:
+        con.execute("DELETE FROM borradores WHERE id_usuario = ?", (id_usuario,))
 
 
 # ---------- desde la terminal ----------

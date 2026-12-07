@@ -32,6 +32,14 @@ export function cerrarModal() {
   pintarParoFlotante();
 }
 
+/* Registros o Usuarios se cerraron (bloqueo por PIN, rol quitado): si el modal abierto es uno de
+   esos se cierra, y un "Confirmar" pendiente ya no se ejecuta */
+export function cerrarSiEs(...ids) {
+  if (!ids.includes(panel.modalActivo)) return;
+  alConfirmar = null;
+  cerrarModal();
+}
+
 export function iniciarCuenta(total, nodoSegundos, nodoBarra, alTerminar) {
   detenerCuenta();
   let restan = total;

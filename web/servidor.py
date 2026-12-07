@@ -84,8 +84,11 @@ APAGAR_ESPERA_CENTRO = 20  # segundos que se espera a que la altura llegue al ce
 RED = {"apagar": ["sudo", "-n", "/usr/bin/systemctl", "stop", "camilla-red"],
        "encender": ["sudo", "-n", "/usr/bin/systemctl", "start", "camilla-red"]}
 LARGO_EXCEL = 64 * 1024  # la descarga de Excel manda la lista de registros que se ven (hasta ~9000)
+LARGO_PACIENTE = 16 * 1024  # un registro con el diagnostico y las notas llenos pasa de LARGO_JSON
+LARGOS = {"/api/pacientes/excel": LARGO_EXCEL, "/api/pacientes/borrar-varios": LARGO_EXCEL,
+          "/api/pacientes/guardar": LARGO_PACIENTE, "/api/pacientes/borrador/guardar": LARGO_PACIENTE}
 
-SILENCIO = ("/api/estado", "/api/mover", "/api/depuracion", "/vendor/", "/css/", "/js/")  # se piden muy seguido: no se anotan en el registro
+SILENCIO = ("/api/estado", "/api/mover", "/api/depuracion", "/api/pacientes/borrador/guardar", "/vendor/", "/css/", "/js/")  # se piden muy seguido: no se anotan en el registro
 
 candado = threading.Lock()  # una cosa a la vez: todo el estado de la camilla
 
@@ -665,7 +668,7 @@ def administrar(ruta, datos, admin):
     """Rutas de /api/pacientes y /api/usuarios: solo llegan aqui los administradores.
     Devuelve la respuesta, o None si la ruta no existe. Se llama sin `candado` (usa la base de datos)."""
     if ruta == "/api/pacientes/lista":
-        return {"ok": True, "pacientes": basedatos.pacientes()}
+        return {"ok": True, "pacientes": basedatos.pacientes(), "borrador": basedatos.borrador(admin["id"])[0] is not None}
     if ruta == "/api/pacientes/guardar":
         id_paciente = datos.get("id")
         if id_paciente is not None and not es_id(id_paciente):
@@ -674,12 +677,34 @@ def administrar(ruta, datos, admin):
         if error:
             return {"ok": False, "campo": error[0], "mensaje": error[1]}
         # en el registro del sistema no van datos del paciente, solo el numero
+        if id_paciente is None:
+            basedatos.borrar_borrador(admin["id"])  # el registro nuevo ya quedo guardado
         anotar(f"{admin['usuario']} {'edito' if id_paciente else 'agrego'} el registro de paciente #{guardado}")
         return {"ok": True, "id": guardado}
     if ruta == "/api/pacientes/borrar":
         if not (es_id(datos.get("id")) and basedatos.borrar_paciente(datos["id"])):
             return {"ok": False, "mensaje": "Ese registro ya no existe."}
         anotar(f"{admin['usuario']} borro el registro de paciente #{datos['id']}")
+        return {"ok": True}
+    if ruta == "/api/pacientes/borrar-varios":
+        ids = datos.get("ids")
+        if not (isinstance(ids, list) and ids and all(es_id(i) for i in ids)):
+            return {"ok": False, "mensaje": "Elige al menos un registro."}
+        respaldo, borrados = basedatos.borrar_pacientes(ids)
+        if not borrados:
+            return {"ok": False, "mensaje": "Esos registros ya no existen."}
+        anotar(f"{admin['usuario']} borro {borrados} registros de pacientes de una vez (copia previa en web/{respaldo})")
+        return {"ok": True, "borrados": borrados}
+    # Borrador del registro nuevo: uno por perfil, se guarda solo mientras escribe. No se anota: es muy seguido
+    if ruta == "/api/pacientes/borrador":
+        datos_borrador, guardado = basedatos.borrador(admin["id"])
+        return {"ok": True, "borrador": datos_borrador, "guardado": guardado}
+    if ruta == "/api/pacientes/borrador/guardar":
+        if not isinstance(datos.get("datos"), dict):
+            return {"ok": False, "mensaje": "Petición inválida."}
+        return {"ok": True, "guardado": basedatos.guardar_borrador(admin["id"], datos["datos"])}
+    if ruta == "/api/pacientes/borrador/borrar":
+        basedatos.borrar_borrador(admin["id"])
         return {"ok": True}
     if ruta == "/api/usuarios/lista":
         return {"ok": True, "usuarios": basedatos.usuarios()}
@@ -759,7 +784,7 @@ class Manejador(BaseHTTPRequestHandler):
 
     def do_POST(self):
         ruta = urlsplit(self.path).path
-        datos = self.leer_json(LARGO_EXCEL if ruta == "/api/pacientes/excel" else LARGO_JSON)
+        datos = self.leer_json(LARGOS.get(ruta, LARGO_JSON))
         if datos is None:
             return self.json(400, {"ok": False, "mensaje": "Petición inválida."})
         if ruta == "/api/login":

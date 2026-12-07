@@ -46,7 +46,7 @@ recibir()            <--- JSON --------------
 | Elemento | Regla |
 |---|---|
 | URL base | La misma de la página (`API_BASE = ''`). |
-| Cuerpo de `POST` | Objeto JSON de hasta 4096 bytes. Un cuerpo vacío equivale a `{}`. |
+| Cuerpo de `POST` | Objeto JSON de hasta 4096 bytes (16 KB al guardar un paciente o su borrador; 64 KB en las listas de `ids`). Un cuerpo vacío equivale a `{}`. |
 | Sesión | Cabecera `X-Sesion` con el token entregado por `login` o `registro`. |
 | Respuestas JSON | `application/json; charset=utf-8` con `Cache-Control: no-store`. |
 | Errores de negocio | HTTP 200 con `"ok": false`. El `mensaje`, cuando existe, se muestra al usuario. |
@@ -193,6 +193,10 @@ Rol administrador.
 | `/api/pacientes/lista` | `{}` | `{"ok": true, "pacientes": [{id, nombres, apellidos, sexo, nacimiento, dpi, carne, telefono, correo, emergencia_nombre, emergencia_telefono, estatura, peso, fisioterapeuta, diagnostico, dolor, proxima_cita, notas, creado, creado_por}]}`, del más reciente al más antiguo. Un campo vacío llega como `null` |
 | `/api/pacientes/guardar` | `{id, ...campos}`; `id: null` crea uno nuevo. Todos los campos son opcionales | `{"ok": true, "id": n}` |
 | `/api/pacientes/borrar` | `{id}` | `{"ok": true}` |
+| `/api/pacientes/borrar-varios` | `{ids: [n, ...]}` | `{"ok": true, "borrados": n}`. Antes copia la base de datos en la Raspberry |
+| `/api/pacientes/borrador` | `{}` | `{"ok": true, "borrador": {...} o null, "guardado": "AAAA-MM-DD HH:MM"}`: el registro nuevo que ese perfil dejó a medias |
+| `/api/pacientes/borrador/guardar` | `{datos: {campo: texto}}`: los campos del paciente como texto, tal cual se escribieron, con la cita en `cita_fecha`, `cita_hora`, `cita_minuto` y `cita_periodo` | `{"ok": true, "guardado": "AAAA-MM-DD HH:MM"}`; con todo vacío borra el borrador y `guardado` es `null` |
+| `/api/pacientes/borrador/borrar` | `{}` | `{"ok": true}` |
 
 | Caso | Respuesta con `ok: false` |
 |---|---|

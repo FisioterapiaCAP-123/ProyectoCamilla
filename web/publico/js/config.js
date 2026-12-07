@@ -39,3 +39,4 @@ export const FALLOS_PARA_CAIDA = 3;   // consultas fallidas seguidas antes de "S
 export const MANTENER_MS = 400;       // un motor continuo se mantiene repitiendo "mover" (hombre muerto)
 export const ESPERA_SOLICITUD = 30;   // segundos que espero una respuesta
 export const ESPERA_RESPUESTA = 30;   // segundos que tengo para decidir
+export const ESPERA_BORRADO = 10;     // segundos antes de poder confirmar el borrado de varios registros

@@ -42,11 +42,13 @@ export function pedir(ruta, opciones, ms) {
     .finally(() => clearTimeout(plazo));
 }
 
-export function llamar(ruta, datos, ms) {
+/* sigue: la peticion termina aunque se cierre la pagina o se apague la pantalla */
+export function llamar(ruta, datos, ms, sigue) {
   return pedir(ruta, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Sesion': sesion.token },
-    body: JSON.stringify(datos || {})
+    body: JSON.stringify(datos || {}),
+    keepalive: Boolean(sigue)
   }, ms || 5000);
 }
 

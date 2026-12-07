@@ -4,7 +4,7 @@ import { ROLES } from '../config.js';
 import { sesion } from '../estado.js';
 import { mostrarAviso, revisar } from '../ui/avisos.js';
 import { marcarCampo, revisarClave } from '../ui/formularios.js';
-import { abrirModal, cerrarModal, confirmar } from '../ui/modales.js';
+import { abrirModal, cerrarModal, cerrarSiEs, confirmar } from '../ui/modales.js';
 import { esc, porId } from '../utilidades.js';
 
 const tabla = porId('listaUsuarios');
@@ -123,6 +123,9 @@ function guardarClaveNueva(e) {
 export function olvidarUsuarios() {
   usuarios = [];
   tabla.innerHTML = '';
+  perfilClave = null;
+  campoClave.value = '';   // ni una contrasena a medio escribir
+  cerrarSiEs('modalClave', 'modalConfirmar');
 }
 
 export function iniciarUsuarios() {

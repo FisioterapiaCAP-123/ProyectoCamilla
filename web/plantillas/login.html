@@ -17,8 +17,9 @@
 
         <div class="alert d-flex align-items-start gap-2 d-none" id="loginAlerta" role="alert"></div>
 
-        <!-- Entrar con el perfil de cada uno -->
-        <form id="formLogin" novalidate>
+        <!-- Entrar con el perfil de cada uno. onsubmit: si el JavaScript aun no cargo, el navegador no
+             manda el formulario por su cuenta (pondria usuario y contraseña en la direccion) -->
+        <form id="formLogin" method="post" onsubmit="return false" novalidate>
           <div class="mb-3">
             <label for="loginUsuario" class="form-label tipo-titulo text-uppercase fw-semibold rotulo-campo">Usuario</label>
             <input type="text" class="form-control form-control-lg" id="loginUsuario" name="usuario" maxlength="20"
@@ -58,7 +59,7 @@
         </form>
 
         <!-- Perfil nuevo: cualquiera lo crea y entra como fisioterapeuta -->
-        <form id="formRegistro" novalidate hidden>
+        <form id="formRegistro" method="post" onsubmit="return false" novalidate hidden>
           <div class="mb-3">
             <label for="regNombre" class="form-label tipo-titulo text-uppercase fw-semibold rotulo-campo">Nombre</label>
             <input type="text" class="form-control form-control-lg" id="regNombre" maxlength="40"

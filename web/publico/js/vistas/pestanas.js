@@ -6,9 +6,9 @@ import { detenerTodo } from '../camilla/movimiento.js';
 import { panel, sesion } from '../estado.js';
 import { pintarParoFlotante } from '../ui/pintado.js';
 import { porId } from '../utilidades.js';
-import { cargarPacientes } from './pacientes.js';
+import { cargarPacientes, olvidarPacientes } from './pacientes.js';
 import { bloquear, iniciarPin, pedirAcceso } from './pin.js';
-import { cargarUsuarios } from './usuarios.js';
+import { cargarUsuarios, olvidarUsuarios } from './usuarios.js';
 
 const PESTANAS = {
   control:   { nodo: porId('pestanaControl') },
@@ -34,11 +34,16 @@ function mostrarPestana(cual) {
 }
 
 export function aplicarRol(rol) {
+  const eraAdmin = esAdmin(sesion.rol);
   sesion.rol = rol || null;
   porId('perfilRol').textContent = ROLES[rol] || '';
   navegacion.hidden = !esAdmin(rol);
   porId('bloqueDesarrollo').hidden = rol !== 'dev';   // depuracion y registro de comandos
   if (!esAdmin(rol) && panel.pestana !== 'control') mostrarPestana('control');
+  if (eraAdmin && !esAdmin(rol)) {   // le quitaron el rol: no quedan pacientes ni perfiles en la pagina
+    olvidarPacientes();
+    olvidarUsuarios();
+  }
 }
 
 export function iniciarPestanas() {

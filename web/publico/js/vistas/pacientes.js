@@ -1,8 +1,11 @@
-/* Pestana Registros: pacientes (solo administrador). Todos los campos son opcionales. */
+/* Pestana Registros: pacientes (solo administrador). Todos los campos son opcionales.
+   Un registro nuevo se guarda solo como borrador en la camilla (uno por perfil) mientras se escribe:
+   si se cierra el panel, se bloquea Registros o se apaga la pantalla, sigue ahi al volver a "Nuevo registro". */
 import { ADMIN } from '../api/admin.js';
+import { ESPERA_BORRADO } from '../config.js';
 import { mostrarAviso, revisar } from '../ui/avisos.js';
 import { marcarCampo } from '../ui/formularios.js';
-import { abrirModal, cerrarModal, confirmar } from '../ui/modales.js';
+import { abrirModal, cerrarModal, cerrarSiEs, confirmar, iniciarCuenta } from '../ui/modales.js';
 import { bajarArchivo, esc, porId, sinTildes } from '../utilidades.js';
 
 /* Reglas iguales a web/basedatos.py, que es quien de verdad las aplica */
@@ -16,6 +19,8 @@ const PARRAFOS = ['diagnostico', 'notas'];   // conservan los saltos de linea
 const TELEFONOS = ['telefono', 'emergencia_telefono'];
 const CORREO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const MINUTOS_CITA = 5;   // la hora de la cita se elige de 5 en 5 minutos
+const BORRADOR_MS = 800;  // tras la ultima tecla, el registro nuevo se guarda como borrador
+const BORRADOR_REINTENTO_MS = 5000;   // si no se pudo guardar (sin conexion), se intenta de nuevo solo
 const SEXOS = { F: 'Femenino', M: 'Masculino' };
 
 const ICONO_EDITAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>';
@@ -42,6 +47,17 @@ let panelFormulario = null;   // bootstrap.Offcanvas del formulario
 let original = '';           // lo que tenia el formulario al abrirse (para avisar si hay cambios sin guardar)
 let cerrarSinPreguntar = false;
 let porAbrir;                // registro pedido mientras el panel aun se cerraba (undefined = ninguno)
+let turno = 0;               // sube cada vez que el formulario cambia de registro: una respuesta vieja no lo pisa
+let seleccion = new Set();   // ids marcados para borrar de una vez: siempre de los que se ven en la tabla
+let porBorrar = null;        // ids que espera el modal de borrar varios; solo se borran si la cuenta termino
+let cuentaCumplida = false;
+
+/* Borrador del registro nuevo */
+let enNuevo = false;         // el panel esta abierto en "Nuevo registro"
+let relojBorrador = null;    // espera de BORRADOR_MS tras la ultima tecla
+let fotoGuardada = '';       // lo que ya esta guardado como borrador (fotoFormulario)
+let pedidoBorrador = 0;      // el guardado mas reciente: uno anterior que aun espera turno no se manda
+let envioBorrador = Promise.resolve(true);   // los guardados van uno tras otro, nunca cruzados
 
 /* ---------- formatos ---------- */
 const dos = (n) => String(n).padStart(2, '0');
@@ -119,6 +135,7 @@ export function cargarPacientes() {
   ADMIN.pacientes().then((r) => {
     if (!revisar(r)) return;
     pacientes = r.pacientes.sort(porApellido);
+    marcarBorrador(r.borrador);
     pintarPacientes();
   }, () => revisar(null));
   sugerirFisios();
@@ -167,7 +184,9 @@ function filaPaciente(p) {
     .map((id) => `<span class="text-nowrap">${esc(id)}</span>`).join(' · ');
   const anios = edad(p.nacimiento);
   return `<tr data-ver="${p.id}">` +
-    '<td class="ps-3">' +
+    '<td class="ps-3 celda-marca">' +
+      `<input type="checkbox" class="form-check-input marca-paciente" data-marcar="${p.id}" aria-label="Seleccionar a ${esc(nombre || 'paciente sin nombre')}"></td>` +
+    '<td>' +
       `<button type="button" class="btn btn-link p-0 text-start fw-semibold text-break nombre-paciente" data-ver="${p.id}">` +
         `${nombre ? esc(nombre) : '<span class="fst-italic fw-normal text-body-secondary">Sin nombre</span>'}</button>` +
       (ids ? `<div class="tipo-dato small text-body-secondary">${ids}</div>` : '') +
@@ -194,12 +213,74 @@ function pintarPacientes() {
   const palabras = sinTildes(buscador.value.trim()).split(/\s+/).filter(Boolean);
   const filas = pacientes.filter((p) => coincide(p, palabras));
   mostrados = filas;
+  seleccion = new Set(filas.filter((p) => seleccion.has(p.id)).map((p) => p.id));   // lo que ya no se ve deja de estar marcado
   tabla.innerHTML = filas.map(filaPaciente).join('');
+  pintarSeleccion();
   porId('cuentaPacientes').textContent = pacientes.length;
   porId('btnExcelPacientes').disabled = filas.length === 0;
   const vacio = porId('sinPacientes');
   vacio.textContent = pacientes.length ? 'Ningún paciente coincide con la búsqueda.' : 'Todavía no hay registros.';
   vacio.classList.toggle('d-none', filas.length > 0);
+}
+
+/* ---------- seleccion y borrado de varios ---------- */
+function pintarSeleccion() {
+  const n = seleccion.size;
+  porId('barraSeleccion').classList.toggle('d-none', n === 0);
+  porId('cuentaSeleccion').textContent = `${n} ${n === 1 ? 'seleccionado' : 'seleccionados'}`;
+  const todos = porId('marcarTodos');
+  todos.checked = n > 0 && n === mostrados.length;
+  todos.indeterminate = n > 0 && n < mostrados.length;
+  todos.disabled = mostrados.length === 0;
+  tabla.querySelectorAll('[data-marcar]').forEach((marca) => {
+    marca.checked = seleccion.has(Number(marca.dataset.marcar));
+    marca.closest('tr').classList.toggle('table-active', marca.checked);
+  });
+}
+
+function marcar(id, si) {
+  if (si) seleccion.add(id);
+  else seleccion.delete(id);
+  pintarSeleccion();
+}
+
+/* Advertencia con cuenta regresiva: el boton de borrar se activa al terminar, para que nadie borre por un toque de mas */
+function pedirBorrarVarios() {
+  const n = seleccion.size;
+  if (!n) return;
+  porBorrar = [...seleccion];
+  cuentaCumplida = false;
+  const boton = porId('btnBorrarVariosSi');
+  const espera = porId('borrarVariosEspera');
+  porId('tBorrarVarios').textContent = n === 1 ? '¿Borrar 1 registro?' : `¿Borrar ${n} registros?`;
+  porId('borrarVariosTexto').textContent = (n > 1 && n === pacientes.length ? 'Son todos los registros de pacientes. ' : '') +
+    `Se ${n === 1 ? 'borrará el registro seleccionado' : `borrarán los ${n} registros seleccionados`}, con todos sus datos. Esta acción no se puede deshacer.`;
+  boton.disabled = true;
+  boton.textContent = 'Espera';
+  espera.textContent = `Por seguridad, podrás confirmar en ${ESPERA_BORRADO} segundos.`;
+  abrirModal('modalBorrarVarios');
+  iniciarCuenta(ESPERA_BORRADO, porId('borrarVariosSegundos'), porId('borrarVariosBarra'), () => {
+    cuentaCumplida = true;
+    boton.disabled = false;
+    boton.textContent = n === 1 ? 'Borrar 1 registro' : `Borrar ${n} registros`;
+    espera.textContent = 'Ya puedes confirmar.';
+  });
+}
+
+function borrarVarios() {
+  if (!cuentaCumplida || !porBorrar) return;   // el boton apagado no borra aunque le llegue un clic
+  const ids = porBorrar;
+  porBorrar = null;
+  cuentaCumplida = false;
+  cerrarModal();
+  ADMIN.borrarPacientes(ids).then((r) => {
+    if (r) {            // aunque falle (otro ya los borro): la tabla se pone al dia
+      seleccion.clear();
+      cargarPacientes();
+    }
+    if (!revisar(r)) return;
+    mostrarAviso(r.borrados === 1 ? '1 registro borrado' : `${r.borrados} registros borrados`, 'ok');
+  }, () => revisar(null));
 }
 
 /* ---------- descargas ---------- */
@@ -363,7 +444,106 @@ function fotoFormulario() {
   return JSON.stringify([...Object.values(campos), ...Object.values(cita)].map((c) => c.value));
 }
 
+/* ---------- borrador del registro nuevo ---------- */
+/* Lo escrito, tal cual: campo -> texto (la cita en sus cuatro controles) */
+function leerBorrador() {
+  const datos = {};
+  for (const [nombre, campo] of Object.entries(campos)) datos[nombre] = campo.value;
+  for (const [nombre, control] of Object.entries(cita)) datos[`cita_${nombre}`] = control.value;
+  return datos;
+}
+
+/* El minuto de la cita no cuenta: siempre trae "00" */
+function sinEscribir() {
+  return Object.entries(leerBorrador()).every(([nombre, valor]) => nombre === 'cita_minuto' || !valor.trim());
+}
+
+function ponerBorrador(datos) {
+  for (const [nombre, campo] of Object.entries(campos)) campo.value = datos[nombre] || '';
+  for (const [nombre, control] of Object.entries(cita)) {
+    const valor = datos[`cita_${nombre}`];
+    if (!valor) continue;
+    if (control === cita.minuto && ![...control.options].some((o) => o.value === valor)) continue;
+    control.value = valor;
+  }
+  mostrarEdad();
+}
+
+function estadoBorrador(texto, error) {
+  const nodo = porId('pacBorrador');
+  nodo.textContent = texto;
+  nodo.classList.toggle('text-danger', Boolean(error));
+  nodo.classList.toggle('text-body-secondary', !error);
+}
+
+/* La marca "Borrador" en el boton Nuevo registro */
+function marcarBorrador(hay) {
+  porId('marcaBorrador').classList.toggle('d-none', !hay);
+}
+
+function programarBorrador() {
+  if (!enNuevo) return;
+  clearTimeout(relojBorrador);
+  relojBorrador = setTimeout(guardarBorrador, BORRADOR_MS);
+}
+
+/* Guarda ya lo escrito en el registro nuevo, si cambio desde el ultimo guardado.
+   Devuelve una promesa: true si quedo guardado (nunca falla).
+   sigue: la peticion termina aunque se cierre la pagina o se apague la pantalla */
+function guardarBorrador(sigue) {
+  clearTimeout(relojBorrador);
+  relojBorrador = null;
+  if (!enNuevo) return envioBorrador;
+  const foto = fotoFormulario();
+  if (foto === fotoGuardada) return envioBorrador;
+  const datos = leerBorrador();   // se lee ya: el formulario puede vaciarse antes de que salga la peticion
+  const mio = ++pedidoBorrador;
+  const miTurno = turno;
+  envioBorrador = envioBorrador.then((antes) => {
+    if (mio !== pedidoBorrador) return antes;   // ya hay uno mas nuevo esperando: ese lleva todo
+    return ADMIN.guardarBorrador(datos, sigue === true).then((r) => r, () => null).then((r) => {
+      const ok = Boolean(r && r.ok);
+      if (ok) marcarBorrador(Boolean(r.guardado));
+      if (miTurno === turno && enNuevo) {
+        if (ok) fotoGuardada = foto;
+        estadoBorrador(!ok ? 'Sin conexión: el borrador no se pudo guardar.'
+          : (r.guardado ? `Borrador guardado a las ${formatoHora(r.guardado.slice(11))}.` : ''), !ok);
+        // sin conexion: se vuelve a intentar solo, aunque no se escriba nada mas
+        if (!ok && mio === pedidoBorrador && !relojBorrador) relojBorrador = setTimeout(guardarBorrador, BORRADOR_REINTENTO_MS);
+      }
+      return ok;
+    });
+  });
+  return envioBorrador;
+}
+
+/* Antes de bloquear Registros (vistas/pin.js): lo escrito se guarda primero */
+export function asegurarBorrador() {
+  return guardarBorrador(true);
+}
+
+/* Boton Limpiar: empezar otro registro desde cero */
+function limpiarFormulario() {
+  const limpiar = () => {
+    pedidoBorrador++;   // lo que esperaba turno ya no se guarda
+    llenarFormulario(null);
+    enNuevo = true;
+    marcarBorrador(false);
+    envioBorrador = envioBorrador.then(() => ADMIN.borrarBorrador()).then((r) => r, () => null).then((r) => {
+      if (!(r && r.ok)) mostrarAviso('No se pudo borrar el borrador guardado. Revisa la conexión.', 'error');
+      return Boolean(r && r.ok);
+    });
+    campos.nombres.focus();
+  };
+  if (sinEscribir()) return limpiar();
+  confirmar('¿Limpiar el formulario?', 'Se borra todo lo escrito en este registro nuevo.', 'Limpiar', true, limpiar);
+}
+
 function llenarFormulario(p) {
+  turno++;
+  enNuevo = false;   // lo enciende abrirFormulario cuando el panel queda en "Nuevo registro"
+  clearTimeout(relojBorrador);
+  relojBorrador = null;
   editando = p ? p.id : null;
   for (const [nombre, campo] of Object.entries(campos)) {
     let valor = p ? p[nombre] : null;
@@ -379,7 +559,11 @@ function llenarFormulario(p) {
   mostrarEdad();
   porId('tituloPaciente').textContent = p ? 'Editar registro' : 'Nuevo registro';
   botonGuardar.textContent = p ? 'Guardar cambios' : 'Guardar';
+  porId('btnLimpiarPaciente').classList.toggle('d-none', Boolean(p));
+  porId('btnCerrarPaciente').textContent = p ? 'Cancelar' : 'Cerrar';   // un registro nuevo no se pierde al cerrar
+  estadoBorrador('');
   original = fotoFormulario();
+  fotoGuardada = original;
 }
 
 /* Si el panel aun se esta cerrando, espera: al terminar de cerrarse se vacia, y vaciaria tambien este registro */
@@ -388,8 +572,25 @@ function abrirFormulario(p) {
     porAbrir = p;
     return;
   }
-  llenarFormulario(p);
-  panelFormulario.show();
+  if (p) {
+    llenarFormulario(p);
+    panelFormulario.show();
+    return;
+  }
+  // Registro nuevo: sigue donde se dejo (el borrador guardado en la camilla)
+  const mio = ++turno;
+  ADMIN.borrador().then((r) => r, () => null).then((r) => {
+    if (mio !== turno || !revisar(r)) return;   // mientras tanto se abrio otro registro, o no hay conexion
+    llenarFormulario(null);
+    if (r.borrador) {
+      ponerBorrador(r.borrador);
+      fotoGuardada = fotoFormulario();
+      estadoBorrador(`Borrador recuperado: se guardó el ${formatoFecha(r.guardado)} a las ${formatoHora(r.guardado.slice(11))}.`);
+    }
+    marcarBorrador(Boolean(r.borrador));
+    enNuevo = true;
+    panelFormulario.show();
+  });
 }
 
 /* Cierra sin preguntar (despues de guardar, o al salir de la sesion) */
@@ -400,11 +601,28 @@ function cerrarFormulario() {
   panelFormulario.hide();
 }
 
-/* Cerrar con la X, Cancelar, Esc o tocando fuera: si hay cambios sin guardar, pregunta antes */
+/* Cerrar con la X, el boton, Esc o tocando fuera.
+   Al editar: si hay cambios sin guardar, pregunta antes.
+   Registro nuevo: lo escrito queda como borrador; solo pregunta si no se pudo guardar */
 function antesDeCerrarFormulario(e) {
-  if (cerrarSinPreguntar || fotoFormulario() === original) return;
+  if (cerrarSinPreguntar) return;
+  if (!enNuevo) {
+    if (fotoFormulario() === original) return;
+    e.preventDefault();
+    confirmar('¿Descartar cambios?', 'Los cambios en este registro aún no se han guardado.', 'Descartar', true, cerrarFormulario);
+    return;
+  }
   e.preventDefault();
-  confirmar('¿Descartar cambios?', 'Los cambios en este registro aún no se han guardado.', 'Descartar', true, cerrarFormulario);
+  const escrito = !sinEscribir();
+  guardarBorrador().then(() => {
+    if (!enNuevo) return;   // mientras tanto se cerro la sesion o se bloqueo Registros
+    if (fotoFormulario() === fotoGuardada) {   // todo lo escrito ya esta en el borrador
+      if (escrito) mostrarAviso('Quedó como borrador. Sigue en Nuevo registro.', 'info');
+      return cerrarFormulario();
+    }
+    confirmar('¿Cerrar sin guardar el borrador?', 'No se pudo guardar el borrador en la camilla. Si cierras ahora, se pierde lo escrito.',
+      'Cerrar', true, cerrarFormulario);
+  });
 }
 
 function borrarPaciente(p) {
@@ -463,12 +681,21 @@ function guardarPaciente(e) {
     return campos.nombres.focus();
   }
   botonGuardar.disabled = true;
-  ADMIN.guardarPaciente({ id: editando, ...datos }).then((r) => {
+  // Registro nuevo: primero termina el borrador que este saliendo, para que no llegue despues y lo deje vivo
+  clearTimeout(relojBorrador);
+  relojBorrador = null;
+  pedidoBorrador++;
+  const guardar = () => ADMIN.guardarPaciente({ id: editando, ...datos });
+  (editando === null ? envioBorrador.then(guardar) : guardar()).then((r) => {
     botonGuardar.disabled = false;
     if (r && !r.ok && r.campo === 'proxima_cita') return marcarCita(cita.fecha, r.mensaje);
     if (r && !r.ok && campos[r.campo]) return marcarCampo(campos[r.campo], r.mensaje);
     if (!revisar(r)) return;
     mostrarAviso(editando ? 'Cambios guardados' : 'Registro guardado', 'ok');
+    if (editando === null) {   // el servidor ya borro el borrador
+      enNuevo = false;
+      marcarBorrador(false);
+    }
     cerrarFormulario();
     cargarPacientes();
   }, () => {
@@ -481,6 +708,12 @@ function guardarPaciente(e) {
 export function olvidarPacientes() {
   pacientes = [];
   mostrados = [];
+  seleccion.clear();
+  porBorrar = null;
+  cuentaCumplida = false;
+  cerrarSiEs('modalFicha', 'modalBorrarVarios', 'modalConfirmar');   // que no quede a la vista con datos del paciente
+  pintarSeleccion();
+  marcarBorrador(false);
   enFicha = null;
   terminarImpresion();
   tabla.innerHTML = '';
@@ -508,6 +741,19 @@ export function iniciarPacientes() {
   opcionesCita();
   llenarFormulario(null);
   porId('btnNuevoPaciente').addEventListener('click', () => abrirFormulario(null));
+  porId('btnLimpiarPaciente').addEventListener('click', limpiarFormulario);
+  ['input', 'change'].forEach((tipo) => formulario.addEventListener(tipo, programarBorrador));
+  // Pantalla apagada, otra app o pagina cerrada: lo escrito se guarda ya
+  document.addEventListener('visibilitychange', () => { if (document.hidden) guardarBorrador(true); });
+  window.addEventListener('pagehide', () => guardarBorrador(true));
+  porId('marcarTodos').addEventListener('change', (e) => {
+    seleccion = new Set(e.target.checked ? mostrados.map((p) => p.id) : []);
+    pintarSeleccion();
+  });
+  porId('btnQuitarSeleccion').addEventListener('click', () => { seleccion.clear(); pintarSeleccion(); });
+  porId('btnBorrarSeleccion').addEventListener('click', pedirBorrarVarios);
+  porId('btnBorrarVariosSi').addEventListener('click', borrarVarios);
+  porId('btnBorrarVariosNo').addEventListener('click', () => { porBorrar = null; cuentaCumplida = false; cerrarModal(); });
   porId('btnFichaEditar').addEventListener('click', editarDesdeFicha);
   porId('btnFichaCerrar').addEventListener('click', cerrarModal);
   porId('btnFichaPdf').addEventListener('click', imprimirFicha);
@@ -519,6 +765,13 @@ export function iniciarPacientes() {
   mascaraNumeros(campos.dpi, GRUPOS_DPI);
   TELEFONOS.forEach((nombre) => mascaraNumeros(campos[nombre], GRUPOS_TELEFONO));
   tabla.addEventListener('click', (e) => {
+    const celda = e.target.closest('.celda-marca');
+    if (celda) {   // marcar no abre la ficha
+      const marca = celda.querySelector('[data-marcar]');
+      if (e.target !== marca) marca.checked = !marca.checked;
+      marcar(Number(marca.dataset.marcar), marca.checked);
+      return;
+    }
     const boton = e.target.closest('[data-editar], [data-borrar], [data-ver]');
     if (!boton) return;
     const id = parseInt(boton.dataset.editar || boton.dataset.borrar || boton.dataset.ver, 10);
