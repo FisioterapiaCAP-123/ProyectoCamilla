@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS usuarios (
     rol     TEXT NOT NULL DEFAULT 'fisio' CHECK (rol IN ('admin', 'fisio')),
     activo  INTEGER NOT NULL DEFAULT 1,
     dev     INTEGER NOT NULL DEFAULT 0,
+    pin     TEXT,              -- PIN de 4 numeros para abrir Registros y Usuarios en un equipo recordado (cifrado)
+    pin_sal TEXT,
     sal     TEXT NOT NULL,
     clave   TEXT NOT NULL,
     creado  TEXT NOT NULL
@@ -100,7 +102,7 @@ CREATE TABLE IF NOT EXISTS llaves (
     id_usuario INTEGER NOT NULL,
     creada     TEXT NOT NULL,
     usada      TEXT NOT NULL,     -- AAAA-MM-DD HH:MM: vence LLAVE_DIAS despues del ultimo uso
-    pin        TEXT,              -- PIN de 4 numeros para abrir Registros y Usuarios en ese equipo (cifrado)
+    pin        TEXT,              -- ya no se usa: desde el 06-12 el PIN va en usuarios
     pin_sal    TEXT
 );"""
 LLAVE_DIAS = 30
@@ -144,6 +146,12 @@ def iniciar():
     with closing(abrir()) as con, con:  # perfiles de antes del rol Desarrollador (26-11)
         if "dev" not in {c["name"] for c in con.execute("PRAGMA table_info(usuarios)")}:
             con.execute("ALTER TABLE usuarios ADD COLUMN dev INTEGER NOT NULL DEFAULT 0")
+    with closing(abrir()) as con, con:  # el PIN pasa de la llave del equipo al perfil (06-12): no se pierde al salir
+        if "pin" not in {c["name"] for c in con.execute("PRAGMA table_info(usuarios)")}:
+            con.execute("ALTER TABLE usuarios ADD COLUMN pin TEXT")
+            con.execute("ALTER TABLE usuarios ADD COLUMN pin_sal TEXT")
+            for f in con.execute("SELECT id_usuario, pin, pin_sal FROM llaves WHERE pin IS NOT NULL").fetchall():
+                con.execute("UPDATE usuarios SET pin = ?, pin_sal = ? WHERE id = ?", (f["pin"], f["pin_sal"], f["id_usuario"]))
 
 
 def migrar_pacientes(con):
@@ -273,6 +281,8 @@ def cambiar_usuario(id_usuario, **campos):
     if "clave" in campos:
         campos["sal"] = secrets.token_hex(16)
         campos["clave"] = cifrar(campos["clave"], campos["sal"])
+    if "clave" in campos or campos.get("activo") == 0:  # tambien pierde su PIN: lo crea de nuevo al entrar
+        campos.update(pin=None, pin_sal=None)
     columnas = ", ".join(f"{c} = ?" for c in campos)  # nombres fijos: los pone el servidor, no el usuario
     with closing(abrir()) as con, con:
         if "clave" in campos or campos.get("activo") == 0:  # contrasena nueva o perfil desactivado: ningun equipo entra solo
@@ -349,23 +359,24 @@ def borrar_llaves(id_usuario, excepto=None):
         con.execute("DELETE FROM llaves WHERE id_usuario = ? AND huella IS NOT ?", (id_usuario, excepto))
 
 
-def tiene_pin(huella_llave):
+# El PIN es del perfil, no del equipo: sigue ahi despues de "Salir" o de entrar de nuevo con contrasena
+def tiene_pin(id_usuario):
     with closing(abrir()) as con:
-        fila = con.execute("SELECT pin FROM llaves WHERE huella = ?", (huella_llave,)).fetchone()
+        fila = con.execute("SELECT pin FROM usuarios WHERE id = ?", (id_usuario,)).fetchone()
     return bool(fila and fila["pin"])
 
 
-def guardar_pin(huella_llave, pin):
-    """PIN nuevo para el equipo de esa llave. Devuelve False si la llave ya no existe."""
+def guardar_pin(id_usuario, pin):
+    """PIN nuevo para ese perfil. Devuelve False si el perfil ya no existe."""
     sal = secrets.token_hex(16)
     with closing(abrir()) as con, con:
-        return con.execute("UPDATE llaves SET pin = ?, pin_sal = ? WHERE huella = ?",
-                           (cifrar(pin, sal), sal, huella_llave)).rowcount == 1
+        return con.execute("UPDATE usuarios SET pin = ?, pin_sal = ? WHERE id = ?",
+                           (cifrar(pin, sal), sal, id_usuario)).rowcount == 1
 
 
-def comprobar_pin(huella_llave, pin):
+def comprobar_pin(id_usuario, pin):
     with closing(abrir()) as con:
-        fila = con.execute("SELECT pin, pin_sal FROM llaves WHERE huella = ?", (huella_llave,)).fetchone()
+        fila = con.execute("SELECT pin, pin_sal FROM usuarios WHERE id = ?", (id_usuario,)).fetchone()
     if not fila or not fila["pin"]:
         return False
     return hmac.compare_digest(cifrar(str(pin), fila["pin_sal"]), fila["pin"])

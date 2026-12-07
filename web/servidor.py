@@ -133,7 +133,7 @@ class Camilla:
         pestana, esa se cierra. El control no pasa solo al nuevo dispositivo.
         huella_llave: la del equipo recordado, para anularla si sale con "Salir".
         con_clave: entro con contrasena (no con la llave): Registros empieza abierto y puede crear el PIN.
-        pin: el equipo ya tiene PIN."""
+        pin: el perfil ya tiene PIN."""
         for viejo in [t for t, s in self.sesiones.items() if s["id"] == perfil["id"]]:
             self.cerrar(viejo, "entro desde otro dispositivo")
         token = secrets.token_urlsafe(24)
@@ -903,7 +903,7 @@ class Manejador(BaseHTTPRequestHandler):
         """llave: la del equipo recordado. Si es nueva se le entrega a la pagina para que la guarde.
         nueva=False: entro con la llave (sin contrasena), y Registros empieza cerrado."""
         huella = basedatos.huella(llave) if llave else None
-        pin = basedatos.tiene_pin(huella) if huella and not nueva else False
+        pin = basedatos.tiene_pin(perfil["id"]) if huella else False  # el PIN es del perfil: sigue tras "Salir"
         with candado:
             token = camilla.entrar(perfil, huella, con_clave=nueva, pin=pin)
             control = camilla.control()
@@ -940,7 +940,7 @@ class Manejador(BaseHTTPRequestHandler):
                        {"Content-Disposition": f'attachment; filename="{nombre}"', "Cache-Control": "no-store"})
 
     def pin(self, ruta, datos, sesion):
-        """PIN del equipo recordado. `sesion` es la de la camilla (se cambia con el candado tomado).
+        """PIN del perfil, que se pide en un equipo recordado. `sesion` es la de la camilla (se cambia con el candado tomado).
         abrir {pin}: abre Registros y Usuarios. crear {pin, clave?}: PIN nuevo; pide la contrasena
         si la sesion no entro con ella. cerrar: los cierra ya. seguir: hubo actividad, siguen abiertos."""
         if not con_pin(sesion):
@@ -968,12 +968,12 @@ class Manejador(BaseHTTPRequestHandler):
             if not sesion["con_clave"] and basedatos.comprobar(sesion["usuario"], str(datos.get("clave", ""))) is None:
                 time.sleep(1)  # frena a quien intente adivinarla
                 return self.json(200, {"ok": False, "campo": "clave", "mensaje": "Contraseña incorrecta."})
-            if not basedatos.guardar_pin(huella, pin):
-                return self.json(200, {"ok": False, "mensaje": "Este equipo ya no está recordado. Vuelve a iniciar sesión."})
+            if not basedatos.guardar_pin(sesion["id"], pin):
+                return self.json(200, {"ok": False, "mensaje": "Tu perfil ya no existe. Vuelve a iniciar sesión."})
             with candado:
                 sesion.update(pin=True, abierto_hasta=time.monotonic() + REGISTROS_ABIERTO)
                 camilla.intentos_pin.pop(huella, None)
-            anotar(f"{sesion['usuario']} creo el PIN de su equipo recordado")
+            anotar(f"{sesion['usuario']} creo su PIN de Registros")
             return self.json(200, {"ok": True})
 
         with candado:
@@ -982,8 +982,8 @@ class Manejador(BaseHTTPRequestHandler):
                 faltan = int(intentos["espera"] - ahora) + 1
                 return self.json(200, {"ok": False, "mensaje": f"Demasiados intentos. Intenta de nuevo en {duracion(faltan)}."})
         if not sesion["pin"]:
-            return self.json(200, {"ok": False, "sin_pin": True, "mensaje": "Este equipo todavía no tiene PIN."})
-        bueno = basedatos.comprobar_pin(huella, pin)  # lento a proposito: fuera del candado
+            return self.json(200, {"ok": False, "sin_pin": True, "mensaje": "Todavía no tienes PIN."})
+        bueno = basedatos.comprobar_pin(sesion["id"], pin)  # lento a proposito: fuera del candado
         with candado:
             if bueno:
                 camilla.intentos_pin.pop(huella, None)

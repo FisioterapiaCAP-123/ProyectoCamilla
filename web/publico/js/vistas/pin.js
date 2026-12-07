@@ -1,4 +1,4 @@
-/* PIN del equipo recordado (la tablet de control).
+/* PIN de Registros en un equipo recordado (la tablet de control). El PIN es del perfil: no se pierde al salir.
 
    En un equipo recordado de un administrador, Registros y Usuarios se abren con un PIN
    de 4 numeros y se cierran solos: a los 30 min sin tocar nada en ellos, al apagarse la
@@ -98,7 +98,7 @@ function mostrarModal(cual) {
   const pideClave = crear && sesion.registros.pide_clave;
   porId('tPin').textContent = crear ? 'Crea tu PIN' : 'Registros bloqueado';
   porId('pinTexto').textContent = crear
-    ? 'Con este PIN se abren Registros y Usuarios en este equipo. Se bloquean solos tras 30 minutos sin uso.' +
+    ? 'Con este PIN se abren Registros y Usuarios en un equipo recordado. Queda guardado con tu perfil. Se bloquean solos tras 30 minutos sin uso.' +
       (pideClave ? ' Para crearlo escribe también tu contraseña.' : '')
     : 'Ingresa tu PIN de 4 números.';
   porId('pinRotulo').textContent = crear ? 'PIN nuevo (4 números)' : 'PIN';
