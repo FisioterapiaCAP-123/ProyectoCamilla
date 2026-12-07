@@ -99,7 +99,7 @@ fi
 echo
 echo "  Red WiFi:  Camilla"
 echo "  Clave:     $(sudo sed -n 's/^wpa_passphrase=//p' "$CONF")"
-echo "  Pagina:    se abre sola al conectarse (o entra a http://10.42.0.1)"
+echo "  Pagina:    se abre sola al conectarse (o entra a camilla.com o a http://10.42.0.1)"
 echo
 echo "Busca la red en el celular. Aqui veras si alguien se conecta."
 echo "Presiona ENTER para apagar la red y la pagina y volver a internet."

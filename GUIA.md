@@ -187,7 +187,7 @@ cd ~/Desktop/"Proyecto Camilla"/red
 
 El script se ejecuta sin `sudo` delante y pide la contraseña de `sudo` solo para lo que la necesita. La página corre con el usuario normal. Al terminar de encender muestra la clave de la red y, desde ahí, quién se conecta, quién entra al panel, quién tiene el control y los paros de emergencia.
 
-Para entrar, se conecta el celular a la red **Camilla**. La página se abre sola; si no ocurre, se escribe `http://10.42.0.1` en el navegador.
+Para entrar, se conecta el celular a la red **Camilla**. La página se abre sola; si no ocurre, se escribe `camilla.com` o `http://10.42.0.1` en el navegador.
 
 Mientras la red está encendida, la Raspberry se queda sin internet porque usa su única interfaz WiFi para crear la red.
 

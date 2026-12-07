@@ -18,6 +18,8 @@ import reloj
 
 PUERTO_WEB = 8000
 IP_RED = "10.42.0.1"  # IP de la Raspberry en su propia red WiFi "Camilla"
+# Nombres para escribir en el navegador en vez de la IP: en la red Camilla todo nombre llega a la Raspberry (dnsmasq)
+NOMBRES_RED = ("camilla.com", "www.camilla.com", "camilla")
 TIEMPO_LIBERAR = 10  # segundos sin noticias de quien tiene el control para liberarlo (la pagina consulta cada 300 ms)
 ESPERA_SOLICITUD = 35  # segundos que dura un pedido de control sin respuesta (las paginas cuentan 30)
 HOMBRE_MUERTO = 1.0  # segundos sin "mover" para parar un motor continuo (la pagina lo repite mientras se mantiene el boton)
@@ -755,9 +757,10 @@ class Manejador(BaseHTTPRequestHandler):
         # Ya con sesion iniciada se le dice que si hay internet: asi se queda en la red Camilla y
         # no salta a otra red guardada o a sus datos. Mientras tanto ese equipo no tiene internet
         # (todo lo manda por aqui); al cerrar sesion o tras 60 min sin usarla vuelve a ser portal.
-        host = (self.headers.get("Host") or "").split(":")[0]
+        # Con la IP o con camilla.com (NOMBRES_RED) se entrega la pagina tal cual, sin redirigir.
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
         ruta = urlsplit(self.path).path
-        if self.connection.getsockname()[0] == IP_RED and host != IP_RED:
+        if self.connection.getsockname()[0] == IP_RED and host not in (IP_RED, *NOMBRES_RED):
             if ruta in PRUEBAS_INTERNET:
                 with candado:
                     con_sesion = camilla.tiene_sesion(self.client_address[0])
